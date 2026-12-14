@@ -730,19 +730,44 @@ async function contextoIA(){
   const ctas = {}; for (let i=0;i<12;i++) for (const T of TIPOS) for (const r of S.months[i][T.k].rows) { const k=`${MESES[i]}|${r.cuenta}`; ctas[k]=Math.round((ctas[k]||0)+r.monto); }
   return JSON.stringify({ año:S.year, patrimonio:S.patri, meses, totales_por_mes_y_cuenta:ctas });
 }
+function desbloquearVoz(){ try{ if(!S.vozOk && window.speechSynthesis){ const u=new SpeechSynthesisUtterance(' '); u.volume=0; speechSynthesis.speak(u); S.vozOk=true; } }catch(e){} }
+function hablar(t){
+  if (!ls.get('voz', false) || !window.speechSynthesis) return;
+  try {
+    const limpio = String(t).replace(/[*_#`>|]/g,'').replace(/\$\s?([\d,]+(\.\d+)?)/g,'$1 pesos').replace(/\n+/g,'. ');
+    speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(limpio); u.lang='es-MX';
+    const v = speechSynthesis.getVoices().find(v=>/es-MX/i.test(v.lang)) || speechSynthesis.getVoices().find(v=>/^es/i.test(v.lang)); if (v) u.voice = v;
+    speechSynthesis.speak(u);
+  } catch(e) {}
+}
 async function vChat(){
   S.chat = S.chat || [];
   shell(`<header class="top"><div><div class="eyebrow">Inteligencia artificial</div><h1>Pregúntale a tus finanzas</h1></div></header>
   <div class="pad narrow" style="display:flex;flex-direction:column;gap:10px">
    ${ls.get('aikey')?'':'<div class="warn small">Pega tu clave de IA en Ajustes para usar el chat.</div>'}
    <div id="cl" style="display:flex;flex-direction:column;gap:8px">${S.chat.length?S.chat.map(m=>`<div class="card" style="${m.role==='user'?'align-self:flex-end;background:#EEF2FA;border-color:#D3DCEE;max-width:85%':'max-width:95%'};white-space:pre-wrap;font-size:14px">${esc(m.content)}</div>`).join(''):`<div class="small mut">Ejemplos: “¿Cuánto gasté en octubre?”, “¿En qué categoría gasté más este año?”, “¿Cuánto me quedó (ingresos − pagos) en el primer semestre?”, “¿Cuánto llevo de maaser?”</div>`}</div>
-   <div style="display:flex;gap:8px"><input class="in" id="qq" placeholder="Escribe tu pregunta" autocomplete="off"><button class="btn sm" id="sq" style="width:auto;padding:0 18px">Enviar</button></div>
+   <div style="display:flex;gap:8px"><button class="btn sm" id="mic" aria-label="Hablar" style="width:48px;min-width:48px;padding:0;display:flex;align-items:center;justify-content:center;background:${S.escuchando?'var(--err)':'var(--gr)'}">${svg('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',22)}</button><input class="in" id="qq" placeholder="${S.escuchando?'Te escucho…':'Escribe o toca el micrófono'}" autocomplete="off"><button class="btn sm" id="sq" style="width:auto;padding:0 18px">Enviar</button></div>
+   <label class="small" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="voz" ${ls.get('voz',false)?'checked':''} style="width:18px;height:18px;accent-color:var(--gr)"> Contestarme en voz alta</label>
   </div>`);
   const send = async ()=>{ const q=$('#qq').value.trim(); if(!q) return; S.chat.push({ role:'user', content:q }); vChat(); const cl=$('#cl'); cl.insertAdjacentHTML('beforeend','<div class="spin"></div>');
     try { const ctx = await contextoIA(); const ans = await claude(S.chat.map(m=>({role:m.role, content:m.content})), `Eres el asistente financiero personal de Joseph. Responde en español mexicano, corto y directo, con cifras en pesos. Usa SOLO estos datos de su Excel ${S.year} (montos en MXN). "Resultado" del mes = ingresos − pagos. Si algo no está en los datos, dilo.\nDATOS: ${ctx}`, 1500);
-      S.chat.push({ role:'assistant', content:ans }); } catch(e) { S.chat.push({ role:'assistant', content:'⚠ '+e.message }); }
+      S.chat.push({ role:'assistant', content:ans }); hablar(ans); } catch(e) { S.chat.push({ role:'assistant', content:'⚠ '+e.message }); }
     vChat(); scrollTo(0, document.body.scrollHeight); };
-  $('#sq').onclick=send; $('#qq').onkeydown=e=>{ if(e.key==='Enter') send(); }; $('#qq').focus();
+  $('#sq').onclick=send; $('#qq').onkeydown=e=>{ if(e.key==='Enter') send(); };
+  $('#voz').onchange=e=>{ ls.set('voz', e.target.checked); if(e.target.checked) desbloquearVoz(); else try{speechSynthesis.cancel()}catch(_){} };
+  $('#mic').onclick=()=>{
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) return toast('Aquí no se puede dictar. Usa el micrófono de tu teclado.', true);
+    desbloquearVoz(); try{ speechSynthesis.cancel(); }catch(_){}
+    if (S.rec) { S.rec.stop(); return; }
+    const rec = new SR(); S.rec = rec; rec.lang='es-MX'; rec.interimResults=true; rec.continuous=false; let txt='';
+    rec.onresult = e => { txt = [...e.results].map(r=>r[0].transcript).join(' '); const q=$('#qq'); if(q) q.value = txt; };
+    rec.onerror = e => { if (e.error==='not-allowed' || e.error==='service-not-allowed') toast('Dale permiso al micrófono para poder hablarle.', true); };
+    rec.onend = () => { S.rec=null; S.escuchando=false; const m=$('#mic'); if(m) m.style.background='var(--gr)'; const q=$('#qq'); if(q) q.placeholder='Escribe o toca el micrófono'; if (txt.trim()) send(); };
+    S.escuchando=true; $('#mic').style.background='var(--err)'; $('#qq').placeholder='Te escucho…'; $('#qq').value='';
+    try { rec.start(); } catch(e) { S.rec=null; S.escuchando=false; toast('No pude usar el micrófono: '+e.message, true); }
+  };
+  if (!S.escuchando) $('#qq').focus();
 }
 
 
