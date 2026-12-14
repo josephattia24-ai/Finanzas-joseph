@@ -308,7 +308,7 @@ function shell(inner){
   $('#app').querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>{S.view=b.dataset.go;render();scrollTo(0,0);});
   $('[data-add]').onclick=()=>captura();
 }
-function render(){ if (S.view==='importar' && S.imp) return vRevision(); ({home:vHome, analisis:vAnalisis, movs:vMovs, ajustes:vAjustes, importar:vImportar, chat:vChat})[S.view](); }
+function render(){ if (S.view==='importar' && S.imp) return vRevision(); ({home:vHome, analisis:vAnalisis, movs:vMovs, ajustes:vAjustes, importar:vImportar, chat:vChat, aprobar:vAprobar})[S.view](); }
 /* ===== Almacenamiento auxiliar en OneDrive (no toca tu Excel) ===== */
 const APPDIR = 'Finanzas App';
 async function odGetJSON(path, dflt){
@@ -796,6 +796,9 @@ function vHome(){
   </div><div class="col"><div class="sec"><h2>Últimos movimientos</h2><div class="list card" style="padding:4px 14px">${recientes.length?recientes.map(itemHTML).join(''):'<div class="it mut">Aún no hay movimientos este mes.</div>'}</div></div>
   </div></div>`);
   const va=$('#verA'); if(va) va.onclick=e=>{e.preventDefault();S.view='analisis';render();};
+  appCfg().then(()=>capPendientes()).then(p=>{ if(!p||!p.length||S.view!=='home') return; const col=$('.cols .col'); if(!col) return;
+    col.insertAdjacentHTML('afterbegin', `<button class="card row" id="capav" style="width:100%;margin-bottom:12px;border-color:var(--gd);background:var(--gdd);cursor:pointer;text-align:left"><span><b>Tu asistente capturó ${p.length} movimiento${p.length>1?'s':''}</b><br><span class="small mut">Revísalos y pásalos a tu Excel</span></span><span class="gd" style="font-weight:700">Ver</span></button>`);
+    $('#capav').onclick=()=>{ S.view='aprobar'; render(); }; }).catch(()=>{});
   $('#eye').onclick=()=>{ S.hide=!S.hide; ls.set('hide',S.hide); render(); };
   const pb=$('#pdf'); if(pb) pb.onclick=()=>reportePDF(+$('#pdfm').value);
   $('#rf').onclick=async()=>{ toast('Actualizando…'); try{ S.months={}; await loadAll(); render(); toast('Listo'); }catch(e){ toast(e.message,true); } };
@@ -912,6 +915,7 @@ function vAjustes(){
    <div class="card" style="display:flex;flex-direction:column;gap:8px"><span class="small mut">Archivo conectado</span><b>${esc(S.file?S.file.name:'—')}</b>
      ${S.file&&S.file.webUrl?`<a href="${esc(S.file.webUrl)}" target="_blank" rel="noopener">Abrir en Excel</a>`:''}
      <button class="btn sm ghost" id="chg">Cambiar archivo</button></div>
+   <div class="card" style="display:flex;flex-direction:column;gap:10px" id="asc"><b>Asistente</b><span class="small mut">Cargando…</span></div>
    <div class="card" style="display:flex;flex-direction:column;gap:10px"><b>Años</b>
      <span class="small mut">Cada año tiene su propio Excel. Toca un año para cambiarte a él.</span>
      <div class="chips">${Object.keys(filesY()).sort().map(y=>`<button class="chip ${+y===S.year?'on':''}" data-y="${y}">${y}</button>`).join('')||`<span class="chip on">${S.year||''}</span>`}</div>
@@ -930,6 +934,18 @@ function vAjustes(){
    <button class="btn sm ghost" id="out" style="border-color:#D6CDBC;color:var(--mut)">Cerrar sesión</button>
   </div>`);
   $('#chg').onclick=()=>{ ls.del('file'); S.file=null; boot(); };
+  const pintaAsist = () => { const a = S.cfg && S.cfg.asist; const box=$('#asc'); if(!box) return;
+    box.innerHTML = a ? `<b>Asistente</b><span class="small mut">Tiene acceso <b>${esc(a.email)}</b>. Solo puede registrar movimientos; no ve tus saldos ni tu Excel. Lo que capture te llega en Inicio para que lo apruebes.</span>
+      <div class="small" style="word-break:break-all;background:var(--s2);border-radius:10px;padding:10px">${esc(asistLink(a))}</div>
+      <div class="grid2"><button class="btn sm ghost" id="cpl">Copiar link</button><button class="btn sm" id="shl">Mandar link</button></div>
+      <button class="btn sm ghost" id="apr">Ver capturas por aprobar</button>`
+    : `<b>Asistente</b><span class="small mut">Dale a tu asistente una pantalla solo para registrar movimientos. No ve tus saldos ni tu Excel.</span><input class="in" id="ase" type="email" placeholder="Correo de tu asistente" autocomplete="off"><button class="btn sm" id="asb">Dar acceso</button>`;
+    const asb=$('#asb'); if(asb) asb.onclick=async()=>{ const em=$('#ase').value.trim(); if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) return toast('Escribe un correo válido',true); asb.disabled=true; asb.textContent='Dando acceso…'; try{ await asistCrear(em); pintaAsist(); toast('✓ Listo. Mándale el link'); }catch(e){ asb.disabled=false; asb.textContent='Dar acceso'; toast(e.message,true); } };
+    const cpl=$('#cpl'); if(cpl) cpl.onclick=async()=>{ try{ await navigator.clipboard.writeText(asistLink(a)); toast('Link copiado'); }catch(e){ toast('No se pudo copiar',true); } };
+    const shl=$('#shl'); if(shl) shl.onclick=async()=>{ const t=`Hola, este es el link para registrar los movimientos: ${asistLink(a)} — entra con tu correo ${a.email}.`; if(navigator.share){ try{ await navigator.share({ text:t }); }catch(e){} } else location.href='https://wa.me/?text='+encodeURIComponent(t); };
+    const apr=$('#apr'); if(apr) apr.onclick=()=>{ S.view='aprobar'; render(); };
+  };
+  appCfg().then(pintaAsist).catch(()=>{});
   $('#app').querySelectorAll('[data-y]').forEach(b=>b.onclick=()=>{ const f=filesY()[b.dataset.y]; if(!f||+b.dataset.y===S.year) return; S.file=f; ls.set('file',f); S.months={}; S.cmp=null; S.imp=null; S.view='home'; boot(); });
   $('#addy').onclick=()=>{ ls.del('file'); S.file=null; S.months={}; S.cmp=null; S.view='home'; elegirArchivo(); };
   $('#arch').onclick=async()=>{ if(DEMO) return toast('No disponible en demo'); if(!confirm(`¿Mover tu Excel de ${S.year} a la carpeta “Finanzas ${S.year}” de tu OneDrive?`)) return; try{ await archivarAnio(); toast(`✓ Guardado en “Finanzas ${S.year}”`); vAjustes(); }catch(e){ toast(e.message,true); } };
@@ -938,6 +954,130 @@ function vAjustes(){
   appCfg().then(c=>{ $('#prp').value=(c.propias||[]).join('\n'); $('#agr').innerHTML=S.cuentas.map(x=>`<label class="chip" style="display:flex;gap:6px;align-items:center"><input type="checkbox" value="${esc(x)}" ${c.agrupar[x]?'checked':''}>${esc(x)}</label>`).join('');
     $('#cfsv').onclick=async()=>{ c.propias=$('#prp').value.split('\n').map(x=>x.trim()).filter(Boolean); c.agrupar={}; $('#agr').querySelectorAll('input:checked').forEach(i=>c.agrupar[i.value]=true); try{ await saveCfg(); toast('Guardado'); }catch(e){ toast(e.message,true); } }; }).catch(e=>toast(e.message,true));
   $('#out').onclick=()=>{ ls.del('tok'); ls.del('file'); location.assign(`${AUTH}/logout?post_logout_redirect_uri=${encodeURIComponent(REDIRECT)}`); };
+}
+
+
+/* ===== Asistente: archivo de capturas compartido ===== */
+const ESTADO_TXT = { pendiente:'Pendiente', aprobado:'Aprobado', rechazado:'Rechazado' };
+const hoyISO = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+const isoDate = s => { const [y,m,d]=String(s).split('-').map(Number); return new Date(y,m-1,d); };
+function asistRef(){ return ls.get('asist') || (S.cfg && S.cfg.asist) || null; }
+async function capLeer(ref){
+  if (DEMO) return { meta:{}, data: ls.get('demo_cap', { cuentas:['Efectivo','Caja fuerte'], items:[] }) };
+  const meta = await g(`/drives/${ref.d}/items/${ref.i}?$select=id,eTag,@microsoft.graph.downloadUrl`);
+  const url = meta['@microsoft.graph.downloadUrl']; let data = { items:[] };
+  if (url) { const r = await fetch(url, { cache:'no-store' }); if (r.ok) data = await r.json().catch(()=>({ items:[] })); }
+  data.items = data.items || []; return { meta, data };
+}
+async function capGuardar(ref, cambio){
+  if (DEMO) { const d = ls.get('demo_cap', { cuentas:['Efectivo','Caja fuerte'], items:[] }); cambio(d); ls.set('demo_cap', d); return d; }
+  for (let intento=0; intento<3; intento++) {
+    const { meta, data } = await capLeer(ref); cambio(data);
+    const t = await token();
+    const r = await fetch(`${G}/drives/${ref.d}/items/${ref.i}/content`, { method:'PUT', headers:{ Authorization:'Bearer '+t, 'Content-Type':'application/json', 'If-Match': meta.eTag }, body: JSON.stringify(data) });
+    if (r.status === 412) continue;
+    if (!r.ok) { const j = await r.json().catch(()=>({})); throw new Error((j.error&&j.error.message) || 'No se pudo guardar'); }
+    return data;
+  }
+  throw new Error('Alguien más estaba guardando al mismo tiempo. Intenta de nuevo.');
+}
+async function asistCrear(email){
+  await appCfg();
+  const nombre = 'capturas-asistente.json';
+  const body = JSON.stringify({ cuentas: S.cuentas.length ? S.cuentas : ['Efectivo'], items: [] });
+  const up = await odPut('Asistente/' + nombre, body, 'application/json');
+  const ref = { d: up.parentReference.driveId, i: up.id };
+  await g(`/drives/${ref.d}/items/${ref.i}/invite`, { method:'POST', body: JSON.stringify({ recipients:[{ email }], roles:['write'], requireSignIn:true, sendInvitation:false }) });
+  S.cfg.asist = { ...ref, email }; await saveCfg(); return S.cfg.asist;
+}
+const asistLink = ref => `${REDIRECT}?a=${encodeURIComponent(ref.d)}.${encodeURIComponent(ref.i)}`;
+
+/* Pantalla de la asistente: solo captura */
+async function vAsistente(){
+  const ref = ls.get('asist');
+  const st = { tipo:'gasto', fecha:new Date(), desc:'', monto:'', cuenta:ls.get('asistCuenta',''), nota:'' };
+  let cap = { data:{ cuentas:[], items:[] } };
+  const pintar = () => {
+    const same=(a,b)=>a.toDateString()===b.toDateString(); const hoy=new Date(), ayer=new Date(Date.now()-86400000);
+    const cuentas = cap.data.cuentas && cap.data.cuentas.length ? cap.data.cuentas : ['Efectivo'];
+    if (!st.cuenta || !cuentas.includes(st.cuenta)) st.cuenta = cuentas.find(c=>/efectivo/i.test(c)) || cuentas[0];
+    const mios = cap.data.items.filter(x=>!S.me || !x.por || norm(x.por)===norm(S.me.mail||S.me.userPrincipalName||'')).slice().reverse().slice(0,40);
+    $('#app').innerHTML = `<header class="top"><div><div class="eyebrow">Captura</div><h1>Registrar movimiento</h1></div><button class="chip" id="ref" aria-label="Actualizar" style="width:44px;height:44px;padding:0;display:flex;align-items:center;justify-content:center">${ic('refresh',18)}</button></header>
+    <div class="pad narrow" style="display:flex;flex-direction:column;gap:14px">
+     <div class="seg">${TIPOS.map(t=>`<button data-t="${t.k}" class="${st.tipo===t.k?'on':''}">${t.l}</button>`).join('')}</div>
+     <div class="amt"><span>$</span><input id="m" inputmode="decimal" placeholder="0" value="${esc(st.monto)}" aria-label="Monto"></div>
+     <div class="chips" style="justify-content:center">${[['Hoy',hoy],['Ayer',ayer]].map(([l,d])=>`<button class="chip ${same(st.fecha,d)?'on':''}" data-d="${d.toISOString()}">${l}</button>`).join('')}<input type="date" class="chip" id="fd" value="${hoyISO(st.fecha)}"></div>
+     <label class="f">Descripción<input class="in" id="d" value="${esc(st.desc)}" placeholder="Ej. Sobre para la señora, gasolina, súper…" autocomplete="off"></label>
+     <div style="display:flex;flex-direction:column;gap:8px"><span class="small mut">Cuenta</span><div class="chips">${cuentas.map(c=>`<button class="chip ${c===st.cuenta?'on':''}" data-a="${esc(c)}">${esc(c)}</button>`).join('')}</div></div>
+     <label class="f">Nota (opcional)<input class="in" id="n" value="${esc(st.nota)}" autocomplete="off"></label>
+     <div id="msg"></div>
+     <button class="btn" id="ok">Enviar</button>
+     <div class="sec"><h2>Tus capturas</h2><div class="list card" style="padding:4px 14px">${mios.length ? mios.map(x=>`<div class="it"><div style="min-width:0"><div class="t">${esc(x.desc)}</div><div class="s">${esc(x.cuenta)} · ${fechaTxt(isoDate(x.fecha))} · ${TIPOS.find(t=>t.k===x.tipo).l} · <b style="color:${x.estado==='aprobado'?'#2E6B47':x.estado==='rechazado'?'var(--err)':'var(--gd)'}">${ESTADO_TXT[x.estado]||''}</b></div></div><div style="text-align:right"><div class="num">${fmt(x.monto)}</div>${x.estado==='pendiente'?`<button class="chip" data-del="${esc(x.id)}" style="height:28px;font-size:12px;margin-top:4px">Borrar</button>`:''}</div></div>`).join('') : '<div class="it mut">Aún no has capturado nada.</div>'}</div></div>
+     <button class="btn sm ghost" id="out" style="border-color:#D6CDBC;color:var(--mut)">Cerrar sesión</button>
+    </div>`;
+    $('#app').querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{ st.tipo=b.dataset.t; pintar(); });
+    $('#app').querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>{ st.fecha=new Date(b.dataset.d); pintar(); });
+    $('#fd').onchange=e=>{ if(e.target.value){ st.fecha=isoDate(e.target.value); pintar(); } };
+    $('#app').querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>{ st.cuenta=b.dataset.a; ls.set('asistCuenta',st.cuenta); pintar(); });
+    $('#m').oninput=e=>{ st.monto=e.target.value.replace(/[^\d.,]/g,''); };
+    $('#d').oninput=e=>{ st.desc=e.target.value; }; $('#n').oninput=e=>{ st.nota=e.target.value; };
+    $('#ref').onclick=cargar;
+    $('#out').onclick=()=>{ ls.del('tok'); location.assign(`${AUTH}/logout?post_logout_redirect_uri=${encodeURIComponent(REDIRECT)}`); };
+    $('#app').querySelectorAll('[data-del]').forEach(b=>b.onclick=async()=>{ if(!confirm('¿Borrar esta captura?')) return; try{ cap.data = await capGuardar(ref, d=>{ d.items = d.items.filter(x=>!(x.id===b.dataset.del && x.estado==='pendiente')); }); pintar(); }catch(e){ toast(e.message,true); } });
+    $('#ok').onclick=async()=>{
+      const monto = num(String(st.monto).replace(/,/g,'')); const msg=$('#msg');
+      if(!(monto>0)) return msg.innerHTML='<div class="warn">Escribe el monto.</div>';
+      if(!st.desc.trim()) return msg.innerHTML='<div class="warn">Escribe una descripción.</div>';
+      const ok=$('#ok'); ok.disabled=true; ok.textContent='Enviando…';
+      const item = { id: rnd(9), creado:new Date().toISOString(), fecha:hoyISO(st.fecha), tipo:st.tipo, desc:st.desc.trim(), monto, cuenta:st.cuenta, nota:st.nota.trim(), estado:'pendiente', por: S.me ? (S.me.mail||S.me.userPrincipalName||'') : '' };
+      try { cap.data = await capGuardar(ref, d=>{ d.items.push(item); }); st.monto=''; st.desc=''; st.nota=''; pintar(); toast('✓ Enviado'); }
+      catch(e){ ok.disabled=false; ok.textContent='Enviar'; msg.innerHTML=`<div class="warn" style="color:var(--err)">${esc(e.message)}</div>`; }
+    };
+  };
+  async function cargar(){ try { cap = await capLeer(ref); pintar(); } catch(e) {
+    $('#app').innerHTML = `<div class="center"><h1>Sin acceso</h1><p class="mut">No pude abrir el archivo de capturas. Pídele a Joseph que te vuelva a mandar el link.</p><p class="small" style="color:var(--err)">${esc(e.message)}</p><button class="btn" id="re">Reintentar</button></div>`; $('#re').onclick=cargar; } }
+  $('#app').innerHTML = `<div class="center"><div class="spin"></div></div>`;
+  await cargar();
+}
+
+/* Pantalla de Joseph: aprobar capturas */
+let CAP = null;
+async function capPendientes(){ const ref = asistRef(); if (!ref || ls.get('asist')) return null; try { CAP = await capLeer(ref); return CAP.data.items.filter(x=>x.estado==='pendiente'); } catch(e) { return null; } }
+async function vAprobar(){
+  const ref = asistRef();
+  shell(`<header class="top"><div><div class="eyebrow">Asistente</div><h1>Por aprobar</h1></div><button class="chip" id="bk">Volver</button></header><div class="pad narrow" id="ap" style="display:flex;flex-direction:column;gap:10px"><div class="spin"></div></div>`);
+  $('#bk').onclick=()=>{ S.view='home'; render(); };
+  let items;
+  try { CAP = await capLeer(ref); items = CAP.data.items.filter(x=>x.estado==='pendiente'); } catch(e) { $('#ap').innerHTML=`<div class="warn" style="color:var(--err)">${esc(e.message)}</div>`; return; }
+  const pend = items.map(x=>({ ...x, cat: sugerir(x.desc) }));
+  const dibujar = () => {
+    $('#ap').innerHTML = pend.length ? pend.map((x,i)=>{ const cats = catsFor(x.tipo); return `<div class="card" style="display:flex;flex-direction:column;gap:8px">
+      <div class="row"><b class="t" style="max-width:none">${esc(x.desc)}</b><b class="num">${fmt(x.monto)}</b></div>
+      <div class="small mut">${esc(x.cuenta)} · ${fechaTxt(isoDate(x.fecha))}${x.nota?` · ${esc(x.nota)}`:''}</div>
+      <div class="grid2"><select class="in" data-tp="${i}" style="height:40px;font-size:14px">${TIPOS.map(T=>`<option value="${T.k}" ${T.k===x.tipo?'selected':''}>${T.l}</option>`).join('')}</select>
+       <select class="in" data-ct="${i}" style="height:40px;font-size:14px"><option value="">Categoría…</option>${[...new Set([x.cat, ...cats].filter(Boolean))].map(c=>`<option ${c===x.cat?'selected':''}>${esc(c)}</option>`).join('')}</select></div>
+      <div class="grid2"><button class="btn sm ghost" data-no="${i}">Rechazar</button><button class="btn sm" data-si="${i}">Aprobar</button></div></div>`; }).join('') + (pend.length>1?`<button class="btn" id="todos">Aprobar todos (${pend.length})</button>`:'')
+      : '<div class="card mut">No hay capturas pendientes. 👍</div>';
+    $('#ap').querySelectorAll('[data-tp]').forEach(el=>el.onchange=e=>{ pend[+el.dataset.tp].tipo=e.target.value; dibujar(); });
+    $('#ap').querySelectorAll('[data-ct]').forEach(el=>el.onchange=e=>{ pend[+el.dataset.ct].cat=e.target.value; });
+    $('#ap').querySelectorAll('[data-si]').forEach(b=>b.onclick=()=>aprobar([+b.dataset.si]));
+    $('#ap').querySelectorAll('[data-no]').forEach(b=>b.onclick=async()=>{ const x=pend[+b.dataset.no]; try{ await capGuardar(ref, d=>{ const it=d.items.find(y=>y.id===x.id); if(it){ it.estado='rechazado'; it.revisado=new Date().toISOString(); } }); pend.splice(+b.dataset.no,1); dibujar(); }catch(e){ toast(e.message,true); } });
+    const t=$('#todos'); if(t) t.onclick=()=>aprobar(pend.map((_,i)=>i));
+  };
+  async function aprobar(idx){
+    const hechos = [];
+    for (const i of idx) { const x = pend[i];
+      try {
+        let r = await guardar({ tipo:x.tipo, fecha:isoDate(x.fecha), cat:x.cat, desc:x.desc, cuenta:x.cuenta, monto:x.monto }, false);
+        if (r.dup) { if (!confirm(`“${x.desc}” ${fmt(x.monto)} parece duplicado de “${r.dup.desc}”. ¿Guardarlo de todos modos?`)) continue; r = await guardar({ tipo:x.tipo, fecha:isoDate(x.fecha), cat:x.cat, desc:x.desc, cuenta:x.cuenta, monto:x.monto }, true); }
+        hechos.push(x.id);
+      } catch(e) { toast(`${x.desc}: ${e.message}`, true); break; }
+    }
+    if (hechos.length) { await capGuardar(ref, d=>{ for (const it of d.items) if (hechos.includes(it.id)) { it.estado='aprobado'; it.revisado=new Date().toISOString(); } }).catch(e=>toast(e.message,true));
+      for (const id of hechos) pend.splice(pend.findIndex(x=>x.id===id),1); toast(`✓ ${hechos.length} en tu Excel`); }
+    dibujar();
+  }
+  dibujar();
 }
 
 /* ===== Captura rápida ===== */
@@ -1036,21 +1176,24 @@ async function elegirArchivo(){
 
 /* ===== Inicio ===== */
 async function boot(){
-  $('#app').innerHTML = `<div class="center"><div class="spin"></div><p class="mut" style="text-align:center">Cargando tus finanzas…</p></div>`;
+  $('#app').innerHTML = `<div class="center"><div class="spin"></div><p class="mut" style="text-align:center">Cargando…</p></div>`;
+  { const q = new URLSearchParams(location.search); const a = q.get('a'); if (a && a.includes('.')) { const [d,i] = a.split('.'); ls.set('asist', { d:decodeURIComponent(d), i:decodeURIComponent(i) }); history.replaceState(null,'',REDIRECT + (DEMO?'?demo':'')); } }
   try{
     if (!DEMO) {
       await handleRedirect();
       if (!(await token())) {
         let tried=null; try{tried=sessionStorage.getItem('silentTried')}catch(e){}
         if (ls.get('hint') && !tried) { try{sessionStorage.setItem('silentTried','1')}catch(e){} return login('none'); }
-        $('#app').innerHTML = `<div class="center"><div><div class="eyebrow">Finanzas</div><h1 style="font-size:30px">Hola, Joseph</h1><p class="mut">Entra con tu cuenta de Microsoft 365 para conectar tu Excel.</p></div><button class="btn" id="li">Entrar con Microsoft</button></div>`;
+        $('#app').innerHTML = ls.get('asist') ? `<div class="center"><div><div class="eyebrow">Captura de movimientos</div><h1 style="font-size:30px">Hola</h1><p class="mut">Entra con tu correo para registrar movimientos. Te va a llegar un código a tu correo para confirmar.</p></div><button class="btn" id="li">Entrar</button></div>`
+          : `<div class="center"><div><div class="eyebrow">Finanzas</div><h1 style="font-size:30px">Hola, Joseph</h1><p class="mut">Entra con tu cuenta de Microsoft 365 para conectar tu Excel.</p></div><button class="btn" id="li">Entrar con Microsoft</button></div>`;
         $('#li').onclick=()=>login(ls.get('hint') ? undefined : 'select_account'); return;
       }
       S.me = await g('/me?$select=givenName,mail,userPrincipalName').catch(()=>null);
-      if (S.me && S.me.userPrincipalName) ls.set('hint', S.me.userPrincipalName);
+      if (S.me && S.me.userPrincipalName) ls.set('hint', S.me.mail || S.me.userPrincipalName);
+      if (ls.get('asist')) return vAsistente();
       if (S.file) { try { await g(`/me/drive/items/${S.file.id}?$select=id`); } catch(e) { if (/not ?(be )?found|itemNotFound|404/i.test(e.message)) { S.file=null; ls.del('file'); } else throw e; } }
       if (!S.file) { const xs = await listarExcels(''); if (xs.length===1) { S.file={id:xs[0].id,name:xs[0].name,webUrl:xs[0].webUrl}; ls.set('file',S.file); } else return elegirArchivo(); }
-    } else { S.file={id:'demo',name:'Demo.xlsx'}; S.me={givenName:'Joseph',mail:'demo'}; }
+    } else { S.file={id:'demo',name:'Demo.xlsx'}; S.me={givenName:'Joseph',mail:'demo'}; if (ls.get('asist')) return vAsistente(); }
     await loadAll(); recordarAnio();
     S.loaded = true;
     render();
