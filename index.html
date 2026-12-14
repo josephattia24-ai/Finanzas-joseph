@@ -186,7 +186,7 @@ const getUsed = async sheet => DEMO ? demoUsed(sheet) : (await g(`${ws(sheet)}/u
 const patchRange = (sheet, addr, formulas) => DEMO ? Promise.resolve() : g(`${ws(sheet)}/range(address='${addr}')`, { method:'PATCH', body:JSON.stringify({ formulas }) });
 
 /* ===== Estado ===== */
-const S = { hide: ls.get('hide', false), cmp:null, view:'home', file: ls.get('file'), me:null, months:{}, resumen:null, patri:null, tabla:[], tablaLast:1, cuentas:[], year:null, sel:new Date().getMonth(), metric:'GASTOS', filtro:'todos', busca:'' };
+const S = { hide: ls.get('hide', false), cmp:null, view:'home', file: ls.get('file'), me:null, months:{}, resumen:null, patri:null, tabla:[], tablaLast:1, cuentas:[], year:null, sel:new Date().getMonth(), metric:'INGRESOS', filtro:'todos', busca:'' };
 
 function parseMonth(values){
   const out = {};
@@ -266,7 +266,7 @@ function catsFor(tipo){
 /* ===== Guardar movimiento en el Excel ===== */
 async function guardar(mv, forzar){
   const T = TIPOS.find(t=>t.k===mv.tipo);
-  if (mv.fecha.getFullYear() !== S.year) throw new Error(`Tu Excel es de ${S.year}. Para otro año hay que conectar el archivo de ese año.`);
+  if (mv.fecha.getFullYear() !== S.year) { const yr=mv.fecha.getFullYear(); throw new Error(filesY()[yr] ? `Ese movimiento es de ${yr}. Cámbiate a ${yr} en Ajustes → Años.` : `Tu Excel es de ${S.year}. Para ${yr}, agrega su Excel en Ajustes → Años.`); }
   const mi = mv.fecha.getMonth();
   const mon = await loadMonth(mi, true);
   const blk = mon[mv.tipo];
@@ -322,8 +322,20 @@ async function odGetJSON(path, dflt){
 async function odPut(path, body, type){
   if (DEMO) { if (type==='application/json') ls.set('demo_'+path, JSON.parse(body)); return { webUrl:'#' }; }
   const t = await token();
-  const r = await fetch(`${G}/me/drive/root:/${encodeURI(APPDIR+'/'+path)}:/content`, { method:'PUT', headers:{ Authorization:'Bearer '+t, 'Content-Type': type||'application/octet-stream' }, body });
+  const full = path.startsWith('/') ? path.slice(1) : APPDIR+'/'+path;
+  const r = await fetch(`${G}/me/drive/root:/${encodeURI(full)}:/content`, { method:'PUT', headers:{ Authorization:'Bearer '+t, 'Content-Type': type||'application/octet-stream' }, body });
   const j = await r.json().catch(()=>({})); if (!r.ok) throw new Error((j.error&&j.error.message)||'No se pudo guardar en OneDrive'); return j;
+}
+const filesY = () => ls.get('files', {});
+function recordarAnio(){ if(!S.file||!S.year||S.file.id==='demo') return; const fy=filesY(); fy[S.year]=S.file; ls.set('files',fy); }
+async function carpetaRaiz(nombre){
+  try { return await g(`/me/drive/root:/${encodeURI(nombre)}`); } catch(e){ if(!/not ?(be )?found|itemNotFound|404/i.test(e.message)) throw e; }
+  return g('/me/drive/root/children',{ method:'POST', body:JSON.stringify({ name:nombre, folder:{}, '@microsoft.graph.conflictBehavior':'fail' }) });
+}
+async function archivarAnio(){
+  const f = await carpetaRaiz(`Finanzas ${S.year}`);
+  const r = await g(`/me/drive/items/${S.file.id}`, { method:'PATCH', body:JSON.stringify({ parentReference:{ id:f.id } }) });
+  S.file = { id:r.id, name:r.name, webUrl:r.webUrl }; ls.set('file', S.file); recordarAnio(); return f;
 }
 const odPutJSON = (path, obj) => odPut(path, JSON.stringify(obj), 'application/json');
 const CFG_DEF = { nombres:{}, agrupar:{ 'Amex':true }, propias:['TRANSFERENCIA A JOSEPH','TRASPASO A CUENTA PROPIA','TRANSFERENCIA DE JOSEPH'] };
@@ -703,7 +715,7 @@ function vRevision(){
     try {
       const w = await escribirImport(A);
       const archivos = [];
-      for (const L of A.lotes) { try { const mm = L.movs.length ? MESES[L.movs[0].fecha.getMonth()] : 'SIN-FECHA'; const up = await odPut(`Estados de cuenta/${S.year}-${String(L.movs.length?L.movs[0].fecha.getMonth()+1:0).padStart(2,'0')}/${L.file.name}`, L.file, L.file.type||'application/octet-stream'); archivos.push({ nombre:L.file.name, url:up.webUrl }); } catch(e) { archivos.push({ nombre:L.file.name }); } }
+      for (const L of A.lotes) { try { const mm = L.movs.length ? MESES[L.movs[0].fecha.getMonth()] : 'SIN-FECHA'; const up = await odPut(`/Finanzas ${S.year}/Estados de cuenta/${String(L.movs.length?L.movs[0].fecha.getMonth()+1:0).padStart(2,'0')}-${MES_CORTO[L.movs.length?L.movs[0].fecha.getMonth():0]}/${L.file.name}`, L.file, L.file.type||'application/octet-stream'); archivos.push({ nombre:L.file.name, url:up.webUrl }); } catch(e) { archivos.push({ nombre:L.file.name }); } }
       S.hist.imports.push({ fecha:new Date().toISOString(), cuentas:[...new Set(A.lotes.map(L=>L.cuenta))], periodo:A.lotes.map(L=>L.periodo).filter(Boolean).join(' / '), nuevos:w.filas.length, keys:w.keys, filas:w.filas, archivos, conciliado:A.lotes.every(L=>L.ok!==false), totales:A.stats });
       await saveHist(); await saveCfg(); S.months={}; await loadAll();
       S.imp=null; S.view='importar'; render(); toast(`✓ ${w.filas.length} renglones en tu Excel${w.reglas?` · ${w.reglas} reglas nuevas aprendidas`:''}`);
@@ -738,11 +750,11 @@ async function vChat(){
 function movsMes(i){ const m=S.months[i]; if(!m) return []; return TIPOS.flatMap(T=>m[T.k].rows).filter(r=>r.monto); }
 function itemHTML(r){
   const T = TIPOS.find(t=>t.k===r.tipo); const neg = r.tipo!=='ingreso';
-  return `<div class="it"><div style="min-width:0"><div class="t">${esc(r.desc||r.cat||'—')}</div><div class="s">${esc(r.cat||'Por clasificar')} · ${esc(r.cuenta||'—')}${r.fecha?' · '+fechaTxt(r.fecha):''}</div></div><div class="num" style="text-align:right;white-space:nowrap">${S.hide?OCULTO:(neg?'−':'+')+fmt(r.monto).replace('−','')}<div class="s">${T.l}</div></div></div>`;
+  return `<div class="it"><div style="min-width:0"><div class="t">${esc(r.desc||r.cat||'—')}</div><div class="s">${esc(r.cat||'Por clasificar')} · ${esc(r.cuenta||'—')}${r.fecha?' · '+fechaTxt(r.fecha):''}</div></div><div class="num" style="text-align:right;white-space:nowrap">${(neg?'−':'+')+fmt(r.monto).replace('−','')}<div class="s">${T.l}</div></div></div>`;
 }
 
 const OCULTO = '$ •••••';
-const H = n => S.hide ? OCULTO : fmt(n);
+const H = n => fmt(n);
 const HM = n => S.hide ? OCULTO : fmtM(n);
 const resMes = R => R ? (R.INGRESOS - R.PAGOS) : 0;
 const EYE_ON = '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>';
@@ -758,7 +770,7 @@ function vHome(){
   shell(`
   <header class="top"><div><div class="eyebrow">${MESES[m].toLowerCase()} ${S.year||''}</div><h1>Hola, ${esc((S.me&&S.me.givenName)||'Joseph')}</h1></div>
    <div style="display:flex;gap:8px">
-    <button class="chip" id="eye" aria-label="${S.hide?'Mostrar montos':'Ocultar montos'}" style="width:44px;height:44px;padding:0;display:flex;align-items:center;justify-content:center">${svg(S.hide?EYE_OFF:EYE_ON,19)}</button>
+    <button class="chip" id="eye" aria-label="${S.hide?'Mostrar patrimonio':'Ocultar patrimonio'}" style="width:44px;height:44px;padding:0;display:flex;align-items:center;justify-content:center">${svg(S.hide?EYE_OFF:EYE_ON,19)}</button>
     <button class="chip" data-go="ajustes" aria-label="Ajustes" style="width:44px;height:44px;padding:0;display:flex;align-items:center;justify-content:center">${ic('gear',18)}</button>
     <button class="chip" id="rf" aria-label="Actualizar" style="width:44px;height:44px;padding:0;display:flex;align-items:center;justify-content:center">${ic('refresh',18)}</button>
    </div></header>
@@ -789,56 +801,63 @@ function vHome(){
   $('#rf').onclick=async()=>{ toast('Actualizando…'); try{ S.months={}; await loadAll(); render(); toast('Listo'); }catch(e){ toast(e.message,true); } };
 }
 
-const MET = [['GASTOS','Gastos'],['INGRESOS','Ingresos'],['PAGOS','Pagos'],['RESULTADO','Resultado'],['DONATIVOS','Donativos'],['AHORROS','Ahorros']];
+const MET = [['INGRESOS','Ingresos'],['PAGOS','Pagos'],['GASTOS','Gastos'],['DONATIVOS','Donativos'],['AHORROS','Ahorro / inversión'],['RESULTADO','Ingresos − pagos']];
 const metVal = (r,k) => k==='RESULTADO' ? resMes(r) : (r?r[k]:0)||0;
 function rangoTxt(a,b){ return a===b ? MES_CORTO[a] : `${MES_CORTO[a]}–${MES_CORTO[b]}`; }
 const mesesSel = (id,v) => `<select class="in" id="${id}" style="height:40px;font-size:14px;padding:0 10px">${MESES.map((x,i)=>`<option value="${i}" ${i===v?'selected':''}>${x[0]+x.slice(1).toLowerCase()}</option>`).join('')}</select>`;
 
 async function vAnalisis(){
   const R = S.resumen || []; const met = S.metric;
-  if (!S.cmp) { const s=S.sel; S.cmp={a1:s,a2:s,b1:(s+11)%12,b2:(s+11)%12,on:true}; }
-  const C = S.cmp;
+  if (!S.cmp) S.cmp = { a:S.sel, b:(S.sel+11)%12, on:true };
+  const C = S.cmp; const NOM = i => MESES[i][0]+MESES[i].slice(1).toLowerCase();
   const vals = R.map(r=>metVal(r,met)); const mx = Math.max(1,...vals.map(Math.abs));
-  const conDatos = R.map((r,i)=>i).filter(i=>R[i].INGRESOS||R[i].PAGOS||R[i].GASTOS); const prom = conDatos.length ? conDatos.reduce((a,i)=>a+vals[i],0)/conDatos.length : 0;
   const total = vals.reduce((a,b)=>a+b,0);
-  const tipoMet = {GASTOS:'gasto',INGRESOS:'ingreso',PAGOS:'pago',DONATIVOS:'donativo',AHORROS:'ahorro',RESULTADO:'gasto'}[met];
-  const esRes = met==='RESULTADO';
+  const tipoMet = {GASTOS:'gasto',INGRESOS:'ingreso',PAGOS:'pago',DONATIVOS:'donativo',AHORROS:'ahorro'}[met];
+  const esRes = met==='RESULTADO'; const lab = (MET.find(x=>x[0]===met)||[])[1];
+  const colOf = (v,i) => esRes ? (v>=0?'#4E9A6B':'#C9705A') : (i===C.a ? 'var(--gr)' : (C.on && i===C.b ? '#C9A961' : '#C9D3EA'));
+  const opOf = i => esRes && !(i===C.a || (C.on && i===C.b)) ? .45 : 1;
+  const mesSel = (id,v) => `<select class="in" id="${id}" style="height:40px;font-size:14px;padding:0 10px">${MESES.map((x,i)=>`<option value="${i}" ${i===v?'selected':''}>${NOM(i)}</option>`).join('')}</select>`;
   shell(`<header class="top"><div><div class="eyebrow">${S.year||''}</div><h1>Análisis</h1></div></header>
  <div class="pad cols"><div class="col">
    <div class="chips" id="met">${MET.map(([k,l])=>`<button class="chip ${k===met?'on':''}" data-k="${k}">${l}</button>`).join('')}</div>
    <div class="card sec" style="margin-top:12px">
-    <div class="row small"><span class="mut">${esRes?'Ingresos − pagos por mes':'Por mes · toca un mes'}</span><span class="mut">${esRes?'Total año':'Promedio'} <b style="color:${esRes?(total>=0?'#2E6B47':'var(--err)'):'var(--tx)'}" class="num">${fmt(esRes?total:prom)}</b></span></div>
-    <div class="bars">${vals.map((v,i)=>{ const inA = i>=Math.min(C.a1,C.a2)&&i<=Math.max(C.a1,C.a2); const col = esRes ? (v>=0?'#4E9A6B':'#C9705A') : (inA?'var(--gr)':'#C9D3EA');
-      return `<div class="b" data-m="${i}"><div style="height:${Math.round(Math.abs(v)/mx*(WIDE.matches?150:104))}px;background:${col};opacity:${esRes&&!inA?.55:1}"></div><span>${MES_CORTO[i][0]}</span></div>`; }).join('')}</div>
+    <div class="row small"><span class="mut">${lab} por mes · toca un mes</span></div>
+    <div class="row small" style="justify-content:flex-start;gap:16px"><span class="mut">${NOM(C.a)} <b class="num" style="color:var(--tx)">${fmt(vals[C.a]||0)}</b></span><span class="mut">Todo ${S.year||''} <b class="num" style="color:${esRes?(total>=0?'#2E6B47':'var(--err)'):'var(--tx)'}">${fmt(total)}</b></span></div>
+    <div class="bars">${vals.map((v,i)=>`<div class="b" data-m="${i}"><div style="height:${Math.round(Math.abs(v)/mx*(WIDE.matches?150:104))}px;background:${colOf(v,i)};opacity:${opOf(i)}"></div><span style="${i===C.a?'color:var(--tx);font-weight:700':''}">${MES_CORTO[i][0]}</span></div>`).join('')}</div>
     ${esRes?'<div class="small mut">Verde: te sobró · Rojo: pagaste más de lo que entró</div>':''}
    </div></div><div class="col">
-   <div class="sec"><h2>Comparar periodos</h2>
+   <div class="sec"><h2>Ver un mes</h2>
     <div class="card" style="display:flex;flex-direction:column;gap:10px">
-     <div class="small mut">Periodo A</div><div class="grid2">${mesesSel('a1',C.a1)}${mesesSel('a2',C.a2)}</div>
-     <label class="small" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="con" ${C.on?'checked':''} style="width:18px;height:18px;accent-color:var(--gr)"> Comparar con periodo B</label>
-     ${C.on?`<div class="grid2">${mesesSel('b1',C.b1)}${mesesSel('b2',C.b2)}</div>`:''}
+     <label class="f">Mes${mesSel('ma',C.a)}</label>
+     <label class="small" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="con" ${C.on?'checked':''} style="width:18px;height:18px;accent-color:var(--gr)"> Comparar con otro mes</label>
+     ${C.on?`<label class="f">Comparar con${mesSel('mb',C.b)}</label>`:''}
     </div>
-    <div class="row small mut" style="justify-content:flex-start;gap:14px"><span><i style="display:inline-block;width:10px;height:10px;border-radius:2px;background:var(--gd)"></i> ${rangoTxt(Math.min(C.a1,C.a2),Math.max(C.a1,C.a2))}</span>${C.on?`<span><i style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#D6CDBC"></i> ${rangoTxt(Math.min(C.b1,C.b2),Math.max(C.b1,C.b2))}</span>`:''}</div>
+    ${C.on?`<div class="row small mut" style="justify-content:flex-start;gap:14px"><span><i style="display:inline-block;width:10px;height:10px;border-radius:2px;background:var(--gr)"></i> ${NOM(C.a)}</span><span><i style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#C9A961"></i> ${NOM(C.b)}</span></div>`:''}
     <div id="cats" class="card" style="display:flex;flex-direction:column;gap:12px"><div class="spin"></div></div></div>
   </div></div>`);
   $('#met').querySelectorAll('button').forEach(b=>b.onclick=()=>{S.metric=b.dataset.k;render();});
-  $('#app').querySelectorAll('.bars .b').forEach(b=>b.onclick=()=>{ const i=+b.dataset.m; S.sel=i; S.cmp={a1:i,a2:i,b1:(i+11)%12,b2:(i+11)%12,on:C.on}; render();});
-  ['a1','a2','b1','b2'].forEach(k=>{ const el=$('#'+k); if(el) el.onchange=e=>{ C[k]=+e.target.value; if(k==='a1'&&C.a2<C.a1) C.a2=C.a1; if(k==='b1'&&C.b2<C.b1) C.b2=C.b1; render(); }; });
+  $('#app').querySelectorAll('.bars .b').forEach(b=>b.onclick=()=>{ C.a=+b.dataset.m; S.sel=C.a; render(); });
+  $('#ma').onchange=e=>{ C.a=+e.target.value; S.sel=C.a; render(); };
+  const mb=$('#mb'); if(mb) mb.onchange=e=>{ C.b=+e.target.value; render(); };
   $('#con').onchange=e=>{ C.on=e.target.checked; render(); };
+  const el=$('#cats'); const dif=(v,p)=> p ? `${(v-p)/Math.abs(p)*100>=0?'+':''}${Math.round((v-p)/Math.abs(p)*100)}%` : 'nuevo';
+  if (esRes) {
+    const A=R[C.a]||{}, B=R[C.b]||{};
+    const fila=(l,va,vb,bold)=>`<div class="row" style="font-size:14px${bold?';font-weight:700':''}"><span>${l}</span><span class="num">${fmt(va)}${C.on?` <span class="small mut">vs ${fmt(vb)}</span>`:''}</span></div>`;
+    el.innerHTML = fila('Ingresos',A.INGRESOS||0,B.INGRESOS||0) + fila('Pagos',A.PAGOS||0,B.PAGOS||0) + `<div style="border-top:1px solid var(--line)"></div>` + fila('Te quedó (ingresos − pagos)',resMes(A),resMes(B),1);
+    return;
+  }
   try{
-    const rng=(x,y)=>{ const o=[]; for(let i=Math.min(x,y);i<=Math.max(x,y);i++) o.push(i); return o; };
-    const A_m = rng(C.a1,C.a2), B_m = C.on ? rng(C.b1,C.b2) : [];
-    await Promise.all([...new Set([...A_m,...B_m])].map(i=>loadMonth(i)));
-    const sum = ms => { const o=new Map(); for(const i of ms) for(const r of S.months[i][tipoMet].rows){ const k=r.cat||'Por clasificar'; o.set(k,(o.get(k)||0)+r.monto);} return o; };
-    const A=sum(A_m), B=sum(B_m); const tA=[...A.values()].reduce((a,b)=>a+b,0), tB=[...B.values()].reduce((a,b)=>a+b,0);
-    const top=[...A.entries()].sort((x,y)=>y[1]-x[1]).slice(0,12);
-    const mxc = Math.max(1,...top.map(x=>Math.max(x[1],B.get(x[0])||0)));
-    const el=$('#cats'); if(!el) return;
-    const lab = esRes ? 'Gastos' : (MET.find(x=>x[0]===met)||[])[1];
-    el.innerHTML = `<div class="row" style="font-size:13px"><b>${lab} total</b><span><b class="num">${fmt(tA)}</b>${C.on?` <span class="small mut">vs ${fmt(tB)}</span>`:''}</span></div>` + (top.length ? top.map(([k,v])=>{ const p=B.get(k)||0; const d=p?Math.round((v-p)/p*100):null;
-      return `<div style="display:flex;flex-direction:column;gap:5px"><div class="row" style="font-size:13px"><span>${esc(k)}</span><span><b class="num">${fmt(v)}</b>${C.on?` <span class="small gd">${d==null?'nuevo':(d>=0?'+':'')+d+'%'}</span>`:''}</span></div>
-      <div class="track"><i style="width:${v/mxc*100}%;background:var(--gd)"></i></div>${C.on?`<div class="track"><i style="width:${p/mxc*100}%;background:#D6CDBC"></i></div>`:''}</div>`; }).join('') : '<span class="mut small">Sin movimientos en este periodo.</span>');
-  }catch(e){ const el=$('#cats'); if(el) el.innerHTML=`<span class="small" style="color:var(--err)">${esc(e.message)}</span>`; }
+    await Promise.all([...new Set([C.a, ...(C.on?[C.b]:[])])].map(i=>loadMonth(i)));
+    const sum = i => { const o=new Map(); for(const r of S.months[i][tipoMet].rows){ const k=r.cat||'Por clasificar'; o.set(k,(o.get(k)||0)+r.monto);} return o; };
+    const A=sum(C.a), B=C.on?sum(C.b):new Map(); const tA=[...A.values()].reduce((a,b)=>a+b,0), tB=[...B.values()].reduce((a,b)=>a+b,0);
+    const keys=[...new Set([...A.keys(),...B.keys()])].sort((x,y)=>(A.get(y)||0)-(A.get(x)||0)).slice(0,15);
+    const mxc = Math.max(1,...keys.map(k=>Math.max(A.get(k)||0,B.get(k)||0)));
+    if(!$('#cats')) return;
+    el.innerHTML = `<div class="row" style="font-size:13px"><b>${lab} de ${NOM(C.a)}</b><span><b class="num">${fmt(tA)}</b>${C.on?` <span class="small mut">vs ${fmt(tB)} en ${NOM(C.b)}</span>`:''}</span></div>` + (keys.length ? keys.map(k=>{ const v=A.get(k)||0, p=B.get(k)||0;
+      return `<div style="display:flex;flex-direction:column;gap:5px"><div class="row" style="font-size:13px"><span>${esc(k)}</span><span><b class="num">${fmt(v)}</b>${C.on?` <span class="small mut">vs ${fmt(p)}</span> <span class="small gd">${dif(v,p)}</span>`:''}</span></div>
+      <div class="track"><i style="width:${v/mxc*100}%;background:var(--gr)"></i></div>${C.on?`<div class="track"><i style="width:${p/mxc*100}%;background:#C9A961"></i></div>`:''}</div>`; }).join('') : '<span class="mut small">Sin movimientos en este mes.</span>');
+  }catch(e){ el.innerHTML=`<span class="small" style="color:var(--err)">${esc(e.message)}</span>`; }
 }
 
 async function reportePDF(m){
@@ -893,6 +912,12 @@ function vAjustes(){
    <div class="card" style="display:flex;flex-direction:column;gap:8px"><span class="small mut">Archivo conectado</span><b>${esc(S.file?S.file.name:'—')}</b>
      ${S.file&&S.file.webUrl?`<a href="${esc(S.file.webUrl)}" target="_blank" rel="noopener">Abrir en Excel</a>`:''}
      <button class="btn sm ghost" id="chg">Cambiar archivo</button></div>
+   <div class="card" style="display:flex;flex-direction:column;gap:10px"><b>Años</b>
+     <span class="small mut">Cada año tiene su propio Excel. Toca un año para cambiarte a él.</span>
+     <div class="chips">${Object.keys(filesY()).sort().map(y=>`<button class="chip ${+y===S.year?'on':''}" data-y="${y}">${y}</button>`).join('')||`<span class="chip on">${S.year||''}</span>`}</div>
+     <button class="btn sm ghost" id="addy">Agregar Excel de otro año</button>
+     <button class="btn sm ghost" id="arch">Guardar ${S.year||''} en su carpeta</button>
+     <span class="small mut">Mueve tu Excel de ${S.year||''} a la carpeta “Finanzas ${S.year||''}” de tu OneDrive. Ahí también se guardan los estados de cuenta que importes. La app lo sigue encontrando.</span></div>
    <div class="card small mut">Cada movimiento se escribe en la siguiente fila libre del bloque correspondiente (Ingresos, Pagos, Gastos, Donativos o Ahorros) en la hoja del mes. Tus fórmulas, tablas dinámicas y gráficas no se tocan.</div>
    <div class="card" style="display:flex;flex-direction:column;gap:8px"><b>Clave de IA</b><span class="small mut">Para leer PDFs y fotos, sugerir categorías y el chat. Se guarda solo en este dispositivo. Anthropic no usa estos datos para entrenar modelos.</span>
      <input class="in" id="aik" type="password" autocomplete="off" placeholder="${ls.get('aikey')?'Guardada ✓ (pega otra para cambiarla)':'Pega aquí tu clave (sk-ant-…)'}"><div style="display:flex;gap:8px"><button class="btn sm" id="aisv">Guardar clave</button>${ls.get('aikey')?'<button class="btn sm ghost" id="aidel">Borrar</button>':''}</div></div>
@@ -905,6 +930,9 @@ function vAjustes(){
    <button class="btn sm ghost" id="out" style="border-color:#D6CDBC;color:var(--mut)">Cerrar sesión</button>
   </div>`);
   $('#chg').onclick=()=>{ ls.del('file'); S.file=null; boot(); };
+  $('#app').querySelectorAll('[data-y]').forEach(b=>b.onclick=()=>{ const f=filesY()[b.dataset.y]; if(!f||+b.dataset.y===S.year) return; S.file=f; ls.set('file',f); S.months={}; S.cmp=null; S.imp=null; S.view='home'; boot(); });
+  $('#addy').onclick=()=>{ ls.del('file'); S.file=null; S.months={}; S.cmp=null; S.view='home'; elegirArchivo(); };
+  $('#arch').onclick=async()=>{ if(DEMO) return toast('No disponible en demo'); if(!confirm(`¿Mover tu Excel de ${S.year} a la carpeta “Finanzas ${S.year}” de tu OneDrive?`)) return; try{ await archivarAnio(); toast(`✓ Guardado en “Finanzas ${S.year}”`); vAjustes(); }catch(e){ toast(e.message,true); } };
   $('#aisv').onclick=()=>{ const v=$('#aik').value.trim(); if(!/^sk-ant-/.test(v)) return toast('Esa clave no parece válida (empieza con sk-ant-)', true); ls.set('aikey', v); toast('Clave guardada en este dispositivo'); vAjustes(); };
   $('#aidel')&&($('#aidel').onclick=()=>{ ls.del('aikey'); vAjustes(); });
   appCfg().then(c=>{ $('#prp').value=(c.propias||[]).join('\n'); $('#agr').innerHTML=S.cuentas.map(x=>`<label class="chip" style="display:flex;gap:6px;align-items:center"><input type="checkbox" value="${esc(x)}" ${c.agrupar[x]?'checked':''}>${esc(x)}</label>`).join('');
@@ -1023,7 +1051,7 @@ async function boot(){
       if (S.file) { try { await g(`/me/drive/items/${S.file.id}?$select=id`); } catch(e) { if (/not ?(be )?found|itemNotFound|404/i.test(e.message)) { S.file=null; ls.del('file'); } else throw e; } }
       if (!S.file) { const xs = await listarExcels(''); if (xs.length===1) { S.file={id:xs[0].id,name:xs[0].name,webUrl:xs[0].webUrl}; ls.set('file',S.file); } else return elegirArchivo(); }
     } else { S.file={id:'demo',name:'Demo.xlsx'}; S.me={givenName:'Joseph',mail:'demo'}; }
-    await loadAll();
+    await loadAll(); recordarAnio();
     S.loaded = true;
     render();
   }catch(e){
