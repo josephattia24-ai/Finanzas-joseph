@@ -809,12 +809,34 @@ const metVal = (r,k) => k==='RESULTADO' ? resMes(r) : (r?r[k]:0)||0;
 function rangoTxt(a,b){ return a===b ? MES_CORTO[a] : `${MES_CORTO[a]}–${MES_CORTO[b]}`; }
 const mesesSel = (id,v) => `<select class="in" id="${id}" style="height:40px;font-size:14px;padding:0 10px">${MESES.map((x,i)=>`<option value="${i}" ${i===v?'selected':''}>${x[0]+x.slice(1).toLowerCase()}</option>`).join('')}</select>`;
 
+function resumenAnual(R, conDatos){
+  const n = conDatos.length || 1;
+  const filas = MET.map(([k,l])=>{ const v = R.map(r=>metVal(r,k)); const tot = v.reduce((a,b)=>a+b,0); const prom = conDatos.length ? conDatos.reduce((a,i)=>a+v[i],0)/n : 0;
+    const top = conDatos.length ? conDatos.reduce((a,i)=>v[i]>v[a]?i:a, conDatos[0]) : null; const res = k==='RESULTADO';
+    return `<tr><td style="padding:9px 0">${l}</td><td class="num" style="text-align:right;${res?`color:${tot>=0?'#2E6B47':'var(--err)'};font-weight:650`:''}">${fmt(tot)}</td><td class="num" style="text-align:right">${fmt(prom)}</td><td style="text-align:right" class="small mut">${top!=null?MES_CORTO[top]+' · '+fmtM(v[top]):'—'}</td></tr>`; }).join('');
+  const tabla = `<div class="card" style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:14px"><tr class="small mut"><th style="text-align:left;font-weight:500">Concepto</th><th style="text-align:right;font-weight:500">Total año</th><th style="text-align:right;font-weight:500">Promedio mensual</th><th style="text-align:right;font-weight:500">Mes más alto</th></tr>${filas.replace(/<tr>/g,'<tr style="border-top:1px solid #EFE9DF">')}</table><div class="small mut" style="margin-top:8px">Promedio sobre ${conDatos.length} mes${conDatos.length===1?'':'es'} con datos.</div></div>`;
+  const ser = [['INGRESOS','Ingresos','#2E6B47'],['PAGOS','Pagos','#1F3C88'],['GASTOS','Gastos','#C9A961']];
+  const W=WIDE.matches?900:360, H=WIDE.matches?260:210, L=16, Rr=16, T=14, B=26; const mx = Math.max(1, ...ser.flatMap(([k])=>R.map(r=>metVal(r,k))));
+  const ult = conDatos.length ? Math.max(...conDatos) : 11;
+  const x = i => L + i*(W-L-Rr)/11, y = v => T + (H-T-B) - (v/mx)*(H-T-B);
+  const lineas = ser.map(([k,,c])=>{ const pts = R.slice(0,ult+1).map((r,i)=>`${x(i).toFixed(1)},${y(metVal(r,k)).toFixed(1)}`).join(' ');
+    return `<polyline points="${pts}" fill="none" stroke="${c}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>` + R.slice(0,ult+1).map((r,i)=>`<circle cx="${x(i).toFixed(1)}" cy="${y(metVal(r,k)).toFixed(1)}" r="3" fill="${c}"/>`).join(''); }).join('');
+  const grid = [0.25,0.5,0.75,1].map(f=>`<line x1="${L}" x2="${W-Rr}" y1="${y(mx*f)}" y2="${y(mx*f)}" stroke="#EFE9DF"/><text x="${L}" y="${y(mx*f)-3}" font-size="10" fill="#888">${fmtM(mx*f)}</text>`).join('');
+  const meses = MES_CORTO.map((m,i)=>`<text x="${x(i)}" y="${H-8}" font-size="11" fill="#666" text-anchor="middle">${m}</text>`).join('');
+  const graf = `<div class="card" style="display:flex;flex-direction:column;gap:8px"><b class="small">Ingresos, pagos y gastos por mes</b><svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;max-height:300px" role="img" aria-label="Gráfica anual">${grid}${lineas}${meses}</svg>
+    <div class="row small" style="justify-content:flex-start;gap:14px">${ser.map(([,l,c])=>`<span><i style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${c}"></i> ${l}</span>`).join('')}</div></div>`;
+  return tabla + graf;
+}
+
 async function vAnalisis(){
   const R = S.resumen || []; const met = S.metric;
   if (!S.cmp) S.cmp = { a:S.sel, b:(S.sel+11)%12, on:true };
   const C = S.cmp; const NOM = i => MESES[i][0]+MESES[i].slice(1).toLowerCase();
   const vals = R.map(r=>metVal(r,met)); const mx = Math.max(1,...vals.map(Math.abs));
   const total = vals.reduce((a,b)=>a+b,0);
+  const conDatos = R.map((r,i)=>i).filter(i=>R[i].INGRESOS||R[i].PAGOS||R[i].GASTOS||R[i].DONATIVOS||R[i].AHORROS);
+  const prom = conDatos.length ? conDatos.reduce((a,i)=>a+vals[i],0)/conDatos.length : 0;
+  const BH = WIDE.matches?150:104;
   const tipoMet = {GASTOS:'gasto',INGRESOS:'ingreso',PAGOS:'pago',DONATIVOS:'donativo',AHORROS:'ahorro'}[met];
   const esRes = met==='RESULTADO'; const lab = (MET.find(x=>x[0]===met)||[])[1];
   const colOf = (v,i) => esRes ? (v>=0?'#4E9A6B':'#C9705A') : (i===C.a ? 'var(--gr)' : (C.on && i===C.b ? '#C9A961' : '#C9D3EA'));
@@ -825,9 +847,9 @@ async function vAnalisis(){
    <div class="chips" id="met">${MET.map(([k,l])=>`<button class="chip ${k===met?'on':''}" data-k="${k}">${l}</button>`).join('')}</div>
    <div class="card sec" style="margin-top:12px">
     <div class="row small"><span class="mut">${lab} por mes · toca un mes</span></div>
-    <div class="row small" style="justify-content:flex-start;gap:16px"><span class="mut">${NOM(C.a)} <b class="num" style="color:var(--tx)">${fmt(vals[C.a]||0)}</b></span><span class="mut">Todo ${S.year||''} <b class="num" style="color:${esRes?(total>=0?'#2E6B47':'var(--err)'):'var(--tx)'}">${fmt(total)}</b></span></div>
-    <div class="bars">${vals.map((v,i)=>`<div class="b" data-m="${i}"><div style="height:${Math.round(Math.abs(v)/mx*(WIDE.matches?150:104))}px;background:${colOf(v,i)};opacity:${opOf(i)}"></div><span style="${i===C.a?'color:var(--tx);font-weight:700':''}">${MES_CORTO[i][0]}</span></div>`).join('')}</div>
-    ${esRes?'<div class="small mut">Verde: te sobró · Rojo: pagaste más de lo que entró</div>':''}
+    <div class="row small" style="justify-content:flex-start;gap:16px"><span class="mut">${NOM(C.a)} <b class="num" style="color:var(--tx)">${fmt(vals[C.a]||0)}</b></span><span class="mut">Todo ${S.year||''} <b class="num" style="color:${esRes?(total>=0?'#2E6B47':'var(--err)'):'var(--tx)'}">${fmt(total)}</b></span><span class="mut">Promedio <b class="num" style="color:var(--gd)">${fmt(prom)}</b></span></div>
+    <div class="bars" style="position:relative">${prom?`<i style="position:absolute;left:0;right:0;bottom:${16+Math.round(Math.abs(prom)/mx*BH)}px;border-top:1.5px dashed var(--gd);pointer-events:none"></i>`:''}${vals.map((v,i)=>`<div class="b" data-m="${i}"><div style="height:${Math.round(Math.abs(v)/mx*BH)}px;background:${colOf(v,i)};opacity:${opOf(i)}"></div><span style="${i===C.a?'color:var(--tx);font-weight:700':''}">${MES_CORTO[i][0]}</span></div>`).join('')}</div>
+    <div class="small mut">${esRes?'Verde: te sobró · Rojo: pagaste más de lo que entró · ':''}Línea punteada: promedio mensual</div>
    </div></div><div class="col">
    <div class="sec"><h2>Ver un mes</h2>
     <div class="card" style="display:flex;flex-direction:column;gap:10px">
@@ -837,7 +859,8 @@ async function vAnalisis(){
     </div>
     ${C.on?`<div class="row small mut" style="justify-content:flex-start;gap:14px"><span><i style="display:inline-block;width:10px;height:10px;border-radius:2px;background:var(--gr)"></i> ${NOM(C.a)}</span><span><i style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#C9A961"></i> ${NOM(C.b)}</span></div>`:''}
     <div id="cats" class="card" style="display:flex;flex-direction:column;gap:12px"><div class="spin"></div></div></div>
-  </div></div>`);
+  </div></div>
+  <div class="pad"><div class="sec"><h2>Resumen ${S.year||''}</h2>${resumenAnual(R, conDatos)}</div></div>`);
   $('#met').querySelectorAll('button').forEach(b=>b.onclick=()=>{S.metric=b.dataset.k;render();});
   $('#app').querySelectorAll('.bars .b').forEach(b=>b.onclick=()=>{ C.a=+b.dataset.m; S.sel=C.a; render(); });
   $('#ma').onchange=e=>{ C.a=+e.target.value; S.sel=C.a; render(); };
