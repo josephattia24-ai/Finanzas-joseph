@@ -826,8 +826,8 @@ function vHome(){
   const va=$('#verA'); if(va) va.onclick=e=>{e.preventDefault();S.view='analisis';render();};
   const gd=$('#godeu'); if(gd) gd.onclick=()=>{ S.view='deudas'; render(); scrollTo(0,0); };
   appCfg().then(async()=>{ if (Date.now()-(S.ultSyncDeu||0) > 60000) { S.ultSyncDeu=Date.now(); const n = await aplicarCambiosDeudas().catch(()=>0); if (n) toast(`Tu asistente actualizó ${n} deuda${n>1?'s':''}`); if (asistRef()) deudasLeer().then(L=>{ S.deudas=L; return espejoDeudas(L); }).catch(()=>{}); } }).catch(()=>{});
-  appCfg().then(()=>capPendientes()).then(p=>{ if(!p||!p.length||S.view!=='home') return; const col=$('.cols .col'); if(!col) return;
-    col.insertAdjacentHTML('afterbegin', `<button class="card row" id="capav" style="width:100%;margin-bottom:12px;border-color:var(--gd);background:var(--gdd);cursor:pointer;text-align:left"><span><b>Tu asistente capturó ${p.length} movimiento${p.length>1?'s':''}</b><br><span class="small mut">Revísalos y pásalos a tu Excel</span></span><span class="gd" style="font-weight:700">Ver</span></button>`);
+  appCfg().then(async()=>{ const n = await aplicarCapturas().catch(()=>0); if (n) { toast(`✓ Tu asistente registró ${n} movimiento${n>1?'s':''} en tu Excel`); if (S.view==='home' && !document.querySelector('.sheet')) { render(); return null; } } return capPendientes(); }).then(p=>{ if(!p||!p.length||S.view!=='home') return; const col=$('.cols .col'); if(!col||$('#capav')) return;
+    col.insertAdjacentHTML('afterbegin', `<button class="card row" id="capav" style="width:100%;margin-bottom:12px;border-color:var(--gd);background:var(--gdd);cursor:pointer;text-align:left"><span><b>${p.length} movimiento${p.length>1?'s':''} de tu asistente por revisar</b><br><span class="small mut">Parecen duplicados o tuvieron un problema</span></span><span class="gd" style="font-weight:700">Ver</span></button>`);
     $('#capav').onclick=()=>{ S.view='aprobar'; render(); }; }).catch(()=>{});
   $('#eye').onclick=()=>{ S.hide=!S.hide; ls.set('hide',S.hide); render(); };
   const pb=$('#pdf'); if(pb) pb.onclick=()=>reportePDF(+$('#pdfm').value);
@@ -1032,7 +1032,7 @@ function vAjustes(){
 
 
 /* ===== Asistente: archivo de capturas compartido ===== */
-const ESTADO_TXT = { pendiente:'Pendiente', aprobado:'Aprobado', rechazado:'Rechazado' };
+const ESTADO_TXT = { pendiente:'Enviado', aprobado:'En el Excel ✓', rechazado:'Rechazado' };
 const hoyISO = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
 const isoDate = s => { const [y,m,d]=String(s).split('-').map(Number); return new Date(y,m-1,d); };
 function asistRef(){ return ls.get('asist') || (S.cfg && S.cfg.asist) || null; }
@@ -1088,6 +1088,7 @@ async function vAsistente(){
      <div class="chips" style="justify-content:center">${[['Hoy',hoy],['Ayer',ayer]].map(([l,d])=>`<button class="chip ${same(st.fecha,d)?'on':''}" data-d="${d.toISOString()}">${l}</button>`).join('')}<input type="date" class="chip" id="fd" value="${hoyISO(st.fecha)}"></div>
      <label class="f">Descripción<input class="in" id="d" value="${esc(st.desc)}" placeholder="Ej. Sobre para la señora, gasolina, súper…" autocomplete="off"></label>
      <div style="display:flex;flex-direction:column;gap:8px"><span class="small mut">Cuenta</span><div class="chips">${cuentas.map(c=>`<button class="chip ${c===st.cuenta?'on':''}" data-a="${esc(c)}">${esc(c)}</button>`).join('')}</div></div>
+     ${((cap.data.cats||{})[st.tipo]||[]).length?`<label class="f">Categoría (opcional)<select class="in" id="ct"><option value="">Que la elija la app</option>${cap.data.cats[st.tipo].map(c=>`<option ${c===st.cat?'selected':''}>${esc(c)}</option>`).join('')}</select></label>`:''}
      <label class="f">Nota (opcional)<input class="in" id="n" value="${esc(st.nota)}" autocomplete="off"></label>
      <div id="msg"></div>
      <button class="btn" id="ok">Enviar</button>
@@ -1095,12 +1096,12 @@ async function vAsistente(){
      <button class="btn sm ghost" id="out" style="border-color:#D6CDBC;color:var(--mut)">Cerrar sesión</button>
     </div>`;
     $('#atab').querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{ st.tab=b.dataset.tab; pintar(); scrollTo(0,0); });
-    $('#app').querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{ st.tipo=b.dataset.t; pintar(); });
+    $('#app').querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{ st.tipo=b.dataset.t; st.cat=''; pintar(); });
     $('#app').querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>{ st.fecha=new Date(b.dataset.d); pintar(); });
     $('#fd').onchange=e=>{ if(e.target.value){ st.fecha=isoDate(e.target.value); pintar(); } };
     $('#app').querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>{ st.cuenta=b.dataset.a; ls.set('asistCuenta',st.cuenta); pintar(); });
     $('#m').oninput=e=>{ st.monto=e.target.value.replace(/[^\d.,]/g,''); };
-    $('#d').oninput=e=>{ st.desc=e.target.value; }; $('#n').oninput=e=>{ st.nota=e.target.value; };
+    $('#d').oninput=e=>{ st.desc=e.target.value; }; $('#n').oninput=e=>{ st.nota=e.target.value; }; const ct=$('#ct'); if(ct) ct.onchange=e=>{ st.cat=e.target.value; };
     $('#ref').onclick=cargar;
     $('#out').onclick=()=>{ ls.del('tok'); location.assign(`${AUTH}/logout?post_logout_redirect_uri=${encodeURIComponent(REDIRECT)}`); };
     $('#app').querySelectorAll('[data-del]').forEach(b=>b.onclick=async()=>{ if(!confirm('¿Borrar esta captura?')) return; try{ cap.data = await capGuardar(ref, d=>{ d.items = d.items.filter(x=>!(x.id===b.dataset.del && x.estado==='pendiente')); }); pintar(); }catch(e){ toast(e.message,true); } });
@@ -1109,8 +1110,8 @@ async function vAsistente(){
       if(!(monto>0)) return msg.innerHTML='<div class="warn">Escribe el monto.</div>';
       if(!st.desc.trim()) return msg.innerHTML='<div class="warn">Escribe una descripción.</div>';
       const ok=$('#ok'); ok.disabled=true; ok.textContent='Enviando…';
-      const item = { id: rnd(9), creado:new Date().toISOString(), fecha:hoyISO(st.fecha), tipo:st.tipo, desc:st.desc.trim(), monto, cuenta:st.cuenta, nota:st.nota.trim(), estado:'pendiente', por: S.me ? (S.me.mail||S.me.userPrincipalName||'') : '' };
-      try { cap.data = await capGuardar(ref, d=>{ d.items.push(item); }); st.monto=''; st.desc=''; st.nota=''; pintar(); toast('✓ Enviado'); }
+      const item = { id: rnd(9), creado:new Date().toISOString(), fecha:hoyISO(st.fecha), tipo:st.tipo, desc:st.desc.trim(), monto, cuenta:st.cuenta, nota:st.nota.trim(), cat:st.cat||'', estado:'pendiente', por: S.me ? (S.me.mail||S.me.userPrincipalName||'') : '' };
+      try { cap.data = await capGuardar(ref, d=>{ d.items.push(item); }); st.monto=''; st.desc=''; st.nota=''; st.cat=''; pintar(); toast('✓ Enviado'); }
       catch(e){ ok.disabled=false; ok.textContent='Enviar'; msg.innerHTML=`<div class="warn" style="color:var(--err)">${esc(e.message)}</div>`; }
     };
   };
@@ -1141,6 +1142,24 @@ async function vAsistente(){
 
 /* Pantalla de Joseph: aprobar capturas */
 let CAP = null;
+async function aplicarCapturas(){
+  const ref = asistRef(); if (!ref || ls.get('asist') || S.aplicandoCap) return 0;
+  S.aplicandoCap = true;
+  try {
+    let cap; try { cap = await capLeer(ref); } catch(e) { return 0; }
+    const pend = cap.data.items.filter(x=>x.estado==='pendiente' && !x.dup && !x.error);
+    if (!pend.length) return 0;
+    const res = {};
+    for (const x of pend) {
+      try { const r = await guardar({ tipo:x.tipo, fecha:isoDate(x.fecha), cat: x.cat || sugerir(x.desc) || '', desc: x.nota ? `${x.desc} (${x.nota})` : x.desc, cuenta:x.cuenta, monto:x.monto }, false); res[x.id] = r.dup ? 'dup' : 'ok'; }
+      catch(e) { res[x.id] = 'err:' + e.message; }
+    }
+    await capGuardar(ref, D => { for (const it of D.items) { const r = res[it.id]; if (!r) continue;
+      if (r === 'ok') { it.estado = 'aprobado'; it.revisado = new Date().toISOString(); } else if (r === 'dup') it.dup = true; else it.error = r.slice(4); } });
+    const n = Object.values(res).filter(r=>r==='ok').length; if (n) { S.months = {}; await loadAll().catch(()=>{}); }
+    return n;
+  } finally { S.aplicandoCap = false; }
+}
 async function capPendientes(){ const ref = asistRef(); if (!ref || ls.get('asist')) return null; try { CAP = await capLeer(ref); return CAP.data.items.filter(x=>x.estado==='pendiente'); } catch(e) { return null; } }
 async function vAprobar(){
   const ref = asistRef();
@@ -1153,6 +1172,7 @@ async function vAprobar(){
     $('#ap').innerHTML = pend.length ? pend.map((x,i)=>{ const cats = catsFor(x.tipo); return `<div class="card" style="display:flex;flex-direction:column;gap:8px">
       <div class="row"><b class="t" style="max-width:none">${esc(x.desc)}</b><b class="num">${fmt(x.monto)}</b></div>
       <div class="small mut">${esc(x.cuenta)} · ${fechaTxt(isoDate(x.fecha))}${x.nota?` · ${esc(x.nota)}`:''}</div>
+      ${x.dup?'<div class="warn small">Parece duplicado de algo que ya está en tu Excel.</div>':''}${x.error?`<div class="warn small" style="color:var(--err)">${esc(x.error)}</div>`:''}
       <div class="grid2"><select class="in" data-tp="${i}" style="height:40px;font-size:14px">${TIPOS.map(T=>`<option value="${T.k}" ${T.k===x.tipo?'selected':''}>${T.l}</option>`).join('')}</select>
        <select class="in" data-ct="${i}" style="height:40px;font-size:14px"><option value="">Categoría…</option>${[...new Set([x.cat, ...cats].filter(Boolean))].map(c=>`<option ${c===x.cat?'selected':''}>${esc(c)}</option>`).join('')}</select></div>
       <div class="grid2"><button class="btn sm ghost" data-no="${i}">Rechazar</button><button class="btn sm" data-si="${i}">Aprobar</button></div></div>`; }).join('') + (pend.length>1?`<button class="btn" id="todos">Aprobar todos (${pend.length})</button>`:'')
@@ -1167,12 +1187,13 @@ async function vAprobar(){
     const hechos = [];
     for (const i of idx) { const x = pend[i];
       try {
-        let r = await guardar({ tipo:x.tipo, fecha:isoDate(x.fecha), cat:x.cat, desc:x.desc, cuenta:x.cuenta, monto:x.monto }, false);
-        if (r.dup) { if (!confirm(`“${x.desc}” ${fmt(x.monto)} parece duplicado de “${r.dup.desc}”. ¿Guardarlo de todos modos?`)) continue; r = await guardar({ tipo:x.tipo, fecha:isoDate(x.fecha), cat:x.cat, desc:x.desc, cuenta:x.cuenta, monto:x.monto }, true); }
+        const dsc = x.nota ? `${x.desc} (${x.nota})` : x.desc;
+        let r = await guardar({ tipo:x.tipo, fecha:isoDate(x.fecha), cat:x.cat, desc:dsc, cuenta:x.cuenta, monto:x.monto }, !!x.dup);
+        if (r.dup) { if (!x.dup && !confirm(`“${x.desc}” ${fmt(x.monto)} parece duplicado de “${r.dup.desc}”. ¿Guardarlo de todos modos?`)) continue; r = await guardar({ tipo:x.tipo, fecha:isoDate(x.fecha), cat:x.cat, desc:dsc, cuenta:x.cuenta, monto:x.monto }, true); }
         hechos.push(x.id);
       } catch(e) { toast(`${x.desc}: ${e.message}`, true); break; }
     }
-    if (hechos.length) { await capGuardar(ref, d=>{ for (const it of d.items) if (hechos.includes(it.id)) { it.estado='aprobado'; it.revisado=new Date().toISOString(); } }).catch(e=>toast(e.message,true));
+    if (hechos.length) { await capGuardar(ref, d=>{ for (const it of d.items) if (hechos.includes(it.id)) { it.estado='aprobado'; it.revisado=new Date().toISOString(); delete it.dup; delete it.error; } }).catch(e=>toast(e.message,true));
       for (const id of hechos) pend.splice(pend.findIndex(x=>x.id===id),1); toast(`✓ ${hechos.length} en tu Excel`); }
     dibujar();
   }
@@ -1216,13 +1237,14 @@ async function deudaBorrar(d){
   await patchRange(HOJA_DEU, `A${d.row}:G${d.row}`, [['','','','','','','']]);
 }
 const fmtMon = (n, mon) => mon==='USD' ? 'US' + fmt(n) : fmt(n);
+const catsParaAsist = () => Object.fromEntries(TIPOS.map(T=>[T.k, catsFor(T.k).slice(0,60)]));
 const espejo = L => L.map(d=>({ row:d.row||null, tmp:d.tmp||null, nombre:d.nombre, monto:d.monto, moneda:d.moneda, interes:d.interes, periodo:d.periodo, notas:d.notas }));
 async function espejoDeudas(L){
   const ref = asistRef(); if (!ref || ls.get('asist')) return;
   const nuevo = JSON.stringify(espejo(L)); if (S.ultEspejo === nuevo) return;
-  const { data } = await capLeer(ref); if (JSON.stringify(data.deudas||null) === nuevo && !(data.deudaCambios||[]).length && (data.cuentas||[]).length) { S.ultEspejo = nuevo; return; }
+  const { data } = await capLeer(ref); if (JSON.stringify(data.deudas||null) === nuevo && !(data.deudaCambios||[]).length && (data.cuentas||[]).length && data.cats) { S.ultEspejo = nuevo; return; }
   if ((data.deudaCambios||[]).length) return; // primero se aplican sus cambios
-  await capGuardar(ref, D => { D.deudas = JSON.parse(nuevo); if (S.cuentas.length) D.cuentas = S.cuentas; }); S.ultEspejo = nuevo;
+  await capGuardar(ref, D => { D.deudas = JSON.parse(nuevo); if (S.cuentas.length) D.cuentas = S.cuentas; D.cats = catsParaAsist(); }); S.ultEspejo = nuevo;
 }
 async function aplicarCambiosDeudas(){
   const ref = asistRef(); if (!ref || ls.get('asist')) return 0;
@@ -1495,7 +1517,7 @@ async function refrescarSilencioso(){
   const enfocado = document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName); if (enfocado) return;
   if (!['home','movs','analisis'].includes(S.view)) return;
   REFRESCANDO = true;
-  try { const antes = huella(); const vistos = Object.keys(S.months).map(Number); S.months = {}; await loadAll(); await Promise.all(vistos.map(i=>loadMonth(i).catch(()=>{})));
+  try { const n = await aplicarCapturas().catch(()=>0); if (n) toast(`✓ Tu asistente registró ${n} movimiento${n>1?'s':''} en tu Excel`); const antes = huella(); const vistos = Object.keys(S.months).map(Number); S.months = {}; await loadAll(); await Promise.all(vistos.map(i=>loadMonth(i).catch(()=>{})));
     if (huella() !== antes && !document.querySelector('.sheet')) { const y = scrollY; render(); scrollTo(0, y); } } catch(e) {}
   REFRESCANDO = false;
 }
