@@ -308,7 +308,7 @@ function shell(inner){
   $('#app').querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>{S.view=b.dataset.go;render();scrollTo(0,0);});
   $('[data-add]').onclick=()=>captura();
 }
-function render(){ if (S.view==='importar' && S.imp) return vRevision(); ({home:vHome, analisis:vAnalisis, movs:vMovs, ajustes:vAjustes, importar:vImportar, chat:vChat, aprobar:vAprobar})[S.view](); }
+function render(){ if (S.view==='importar' && S.imp) return vRevision(); ({home:vHome, analisis:vAnalisis, movs:vMovs, ajustes:vAjustes, importar:vImportar, chat:vChat, aprobar:vAprobar, deudas:vDeudas})[S.view](); }
 /* ===== Almacenamiento auxiliar en OneDrive (no toca tu Excel) ===== */
 const APPDIR = 'Finanzas App';
 async function odGetJSON(path, dflt){
@@ -815,11 +815,13 @@ function vHome(){
      <div class="tile"><span class="l">Ahorro / inversión</span><span class="v num">${H(R.AHORROS)}</span></div>
     </div>
     <div class="card row small"><span class="mut">Maaser 10% <b style="color:var(--tx)" class="num">${H(maaser)}</b></span><span class="mut">Donado <b class="gd num">${H(R.DONATIVOS)}</b></span></div>
+    <button class="card row" id="godeu" style="width:100%;cursor:pointer;text-align:left"><span><b>Deudas</b><br><span class="small mut">A quién le debes, cuánto, interés y notas</span></span><span class="gd" style="font-weight:700">Ver ›</span></button>
     <div style="display:flex;gap:8px"><select class="in" id="pdfm" style="height:40px;font-size:14px;width:auto;flex:1">${MESES.map((x,i)=>`<option value="${i}" ${i===(m>0&&!(R.INGRESOS||R.PAGOS)?m-1:m)?'selected':''}>${x[0]+x.slice(1).toLowerCase()}</option>`).join('')}</select><button class="btn sm ghost" id="pdf" style="flex:1.4">Reporte en PDF</button></div>
     <div class="small mut">Los totales del mes vienen de tu hoja RESUMEN y se actualizan cuando Excel recalcula.</div></div>` : ''}
   </div><div class="col"><div class="sec"><h2>Últimos movimientos</h2><div class="list card" style="padding:4px 14px">${recientes.length?recientes.map(itemHTML).join(''):'<div class="it mut">Aún no hay movimientos este mes.</div>'}</div></div>
   </div></div>`);
   const va=$('#verA'); if(va) va.onclick=e=>{e.preventDefault();S.view='analisis';render();};
+  const gd=$('#godeu'); if(gd) gd.onclick=()=>{ S.view='deudas'; render(); scrollTo(0,0); };
   appCfg().then(()=>capPendientes()).then(p=>{ if(!p||!p.length||S.view!=='home') return; const col=$('.cols .col'); if(!col) return;
     col.insertAdjacentHTML('afterbegin', `<button class="card row" id="capav" style="width:100%;margin-bottom:12px;border-color:var(--gd);background:var(--gdd);cursor:pointer;text-align:left"><span><b>Tu asistente capturó ${p.length} movimiento${p.length>1?'s':''}</b><br><span class="small mut">Revísalos y pásalos a tu Excel</span></span><span class="gd" style="font-weight:700">Ver</span></button>`);
     $('#capav').onclick=()=>{ S.view='aprobar'; render(); }; }).catch(()=>{});
@@ -1146,6 +1148,89 @@ async function vAprobar(){
     dibujar();
   }
   dibujar();
+}
+
+
+/* ===== Deudas (hoja "DEUDAS DETALLE" en tu Excel) ===== */
+const HOJA_DEU = 'DEUDAS DETALLE';
+const DEU_HEAD = ['Nombre','Cantidad','Moneda','Interés %','Periodo interés','Notas','Actualizado'];
+const txtCel = v => { const t = String(v??''); return /^[=+\-@]/.test(t) ? "'"+t : t; };
+async function deudasLeer(){
+  if (DEMO) return ls.get('demo_deudas', [{row:2,nombre:'Suegra',monto:75000,moneda:'MXN',interes:0,periodo:'anual',notas:'',act:''},{row:3,nombre:'Alberto USD',monto:5740,moneda:'USD',interes:8,periodo:'anual',notas:'Pagar en marzo',act:''}]);
+  let u;
+  try { u = await getUsed(HOJA_DEU); }
+  catch(e) {
+    if (!/not ?(be )?found|itemNotFound|404|doesn.?t exist|no existe/i.test(e.message)) throw e;
+    await g(`${wb()}/worksheets/add`, { method:'POST', body: JSON.stringify({ name: HOJA_DEU }) });
+    const sem = [];
+    try { const v = await getRange('DEUDAS', 'A3:C13');
+      for (const r of v) { const n = String(r[0]||'').trim(); const mx = num(r[1]), us = num(r[2]); if (!n || (!mx && !us)) continue; sem.push([n, us && !mx ? us : mx, us && !mx ? 'USD' : 'MXN', '', 'anual', '', hoyISO(new Date())]); } } catch(_) {}
+    await patchRange(HOJA_DEU, 'A1:G1', [DEU_HEAD]);
+    if (sem.length) await patchRange(HOJA_DEU, `A2:G${sem.length+1}`, sem.map(r=>r.map((c,i)=>i===1||i===3?c:txtCel(c))));
+    u = await getUsed(HOJA_DEU);
+  }
+  const out = []; const vals = u.values || [];
+  const m = /!?[A-Z]+(\d+):/.exec(u.address||''); const r0 = m ? +m[1] : 1;
+  for (let i=0;i<vals.length;i++) { const r = vals[i]; const fila = r0 + i; if (fila===1) continue;
+    const nombre = String(r[0]??'').trim(); if (!nombre && !num(r[1])) continue;
+    out.push({ row:fila, nombre, monto:num(r[1]), moneda:String(r[2]||'MXN').trim().toUpperCase()||'MXN', interes:num(r[3]), periodo:String(r[4]||'anual').trim().toLowerCase(), notas:String(r[5]??''), act:String(r[6]??'') }); }
+  return out;
+}
+async function deudaGuardar(d, lista){
+  if (DEMO) { const L = ls.get('demo_deudas', []); if (d.row) { const i=L.findIndex(x=>x.row===d.row); if(i>=0) L[i]=d; } else { d.row = Math.max(1,...L.map(x=>x.row))+1; L.push(d); } ls.set('demo_deudas', L); return; }
+  if (!d.row) { const usadas = new Set(lista.map(x=>x.row)); let r=2; while (usadas.has(r)) r++; d.row = r; }
+  await patchRange(HOJA_DEU, `A${d.row}:G${d.row}`, [[txtCel(d.nombre), d.monto, d.moneda, d.interes||'', d.periodo, txtCel(d.notas), hoyISO(new Date())]]);
+}
+async function deudaBorrar(d){
+  if (DEMO) { ls.set('demo_deudas', ls.get('demo_deudas', []).filter(x=>x.row!==d.row)); return; }
+  await patchRange(HOJA_DEU, `A${d.row}:G${d.row}`, [['','','','','','','']]);
+}
+const fmtMon = (n, mon) => mon==='USD' ? 'US' + fmt(n) : fmt(n);
+async function vDeudas(){
+  shell(`<header class="top"><div><div class="eyebrow">A quién le debo</div><h1>Deudas</h1></div><button class="chip" id="bk">Volver</button></header>
+  <div class="pad narrow" id="dl" style="display:flex;flex-direction:column;gap:10px"><div class="spin"></div></div>`);
+  $('#bk').onclick=()=>{ S.view='home'; render(); };
+  let L;
+  try { L = await deudasLeer(); } catch(e) { $('#dl').innerHTML = `<div class="warn" style="color:var(--err)">${esc(e.message)}</div>`; return; }
+  S.deudas = L;
+  const tot = mon => L.filter(d=>d.moneda===mon).reduce((a,d)=>a+d.monto,0);
+  const tMX = tot('MXN'), tUS = tot('USD');
+  const intTxt = d => d.interes ? `${d.interes}% ${d.periodo==='mensual'?'mensual':'anual'}` : 'Sin interés';
+  $('#dl').innerHTML = `<div class="hero"><span class="eyebrow">Total que debes</span><span class="big num">${fmt(tMX)}</span>${tUS?`<span class="num" style="font-size:18px;font-weight:600;color:var(--gr)">+ US${fmt(tUS)}</span>`:''}<span class="small mut">${L.length} deuda${L.length===1?'':'s'} · se guardan en la hoja “${HOJA_DEU}” de tu Excel</span></div>
+    <button class="btn" id="nd">+ Agregar deuda</button>
+    ${L.slice().sort((a,b)=>(b.moneda==='MXN'?b.monto:b.monto*18)-(a.moneda==='MXN'?a.monto:a.monto*18)).map(d=>`<button class="card" data-d="${d.row}" style="display:flex;flex-direction:column;gap:6px;text-align:left;width:100%;cursor:pointer">
+      <div class="row" style="width:100%"><b style="font-size:16px">${esc(d.nombre)}</b><b class="num" style="font-size:17px">${fmtMon(d.monto,d.moneda)}</b></div>
+      <div class="small ${d.interes?'gd':'mut'}">${intTxt(d)}${d.interes&&d.periodo==='anual'?` · ≈ ${fmtMon(d.monto*d.interes/100/12,d.moneda)} al mes`:''}${d.interes&&d.periodo==='mensual'?` · ≈ ${fmtMon(d.monto*d.interes/100,d.moneda)} al mes`:''}</div>
+      ${d.notas?`<div class="small" style="background:var(--s2);border-radius:10px;padding:8px 10px;white-space:pre-wrap">${esc(d.notas)}</div>`:''}
+    </button>`).join('') || '<div class="card mut">No tienes deudas registradas.</div>'}`;
+  $('#nd').onclick=()=>editarDeuda({ nombre:'', monto:0, moneda:'MXN', interes:0, periodo:'anual', notas:'' });
+  $('#dl').querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>editarDeuda({ ...L.find(x=>x.row===+b.dataset.d) }));
+}
+function editarDeuda(d){
+  const sh=document.createElement('div'); sh.className='sheet'; document.body.appendChild(sh);
+  const close=()=>sh.remove(); sh.onclick=e=>{ if(e.target===sh) close(); };
+  sh.innerHTML = `<div class="panel" role="dialog" aria-label="Deuda">
+    <div class="row"><button class="chip" data-x aria-label="Cerrar" style="width:44px;height:44px;padding:0;display:flex;align-items:center;justify-content:center">${ic('x',20,2)}</button><h2 style="font-size:17px">${d.row?'Editar deuda':'Nueva deuda'}</h2><span style="width:44px"></span></div>
+    <label class="f">¿A quién le debes?<input class="in" id="dn" value="${esc(d.nombre)}" autocomplete="off"></label>
+    <div class="grid2"><label class="f">Cantidad<input class="in" id="dm" inputmode="decimal" value="${d.monto||''}"></label>
+     <label class="f">Moneda<select class="in" id="dc"><option ${d.moneda==='MXN'?'selected':''}>MXN</option><option ${d.moneda==='USD'?'selected':''}>USD</option></select></label></div>
+    <div class="grid2"><label class="f">Interés %<input class="in" id="di" inputmode="decimal" value="${d.interes||''}" placeholder="0"></label>
+     <label class="f">Cada<select class="in" id="dp"><option value="anual" ${d.periodo!=='mensual'?'selected':''}>Año</option><option value="mensual" ${d.periodo==='mensual'?'selected':''}>Mes</option></select></label></div>
+    <label class="f">Notas: cómo lo vas a pagar<textarea class="in" id="dno" rows="4" style="height:auto;padding:10px">${esc(d.notas)}</textarea></label>
+    <div id="dmsg"></div>
+    <button class="btn" id="dok">Guardar en mi Excel</button>
+    ${d.row?'<button class="btn sm ghost" id="ddel" style="border-color:#E2C3BA;color:var(--err)">Borrar deuda</button>':''}
+  </div>`;
+  sh.querySelector('[data-x]').onclick=close;
+  $('#dok',sh).onclick=async()=>{
+    const n=$('#dn',sh).value.trim(), m=num($('#dm',sh).value.replace(/,/g,''));
+    if(!n) return $('#dmsg',sh).innerHTML='<div class="warn">Escribe el nombre.</div>';
+    if(!(m>0)) return $('#dmsg',sh).innerHTML='<div class="warn">Escribe la cantidad.</div>';
+    Object.assign(d, { nombre:n, monto:m, moneda:$('#dc',sh).value, interes:num($('#di',sh).value.replace(/,/g,'')), periodo:$('#dp',sh).value, notas:$('#dno',sh).value.trim() });
+    const b=$('#dok',sh); b.disabled=true; b.textContent='Guardando…';
+    try { await deudaGuardar(d, S.deudas||[]); close(); toast('✓ Guardado'); vDeudas(); } catch(e) { b.disabled=false; b.textContent='Guardar en mi Excel'; $('#dmsg',sh).innerHTML=`<div class="warn" style="color:var(--err)">${esc(e.message)}</div>`; }
+  };
+  const db=$('#ddel',sh); if(db) db.onclick=async()=>{ if(!confirm(`¿Borrar la deuda con ${d.nombre}? Se borra ese renglón de la hoja “${HOJA_DEU}”.`)) return; try { await deudaBorrar(d); close(); toast('Deuda borrada'); vDeudas(); } catch(e) { toast(e.message,true); } };
 }
 
 /* ===== Captura rápida ===== */
