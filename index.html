@@ -311,7 +311,7 @@ function shell(inner){
   $('#app').querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>{S.view=b.dataset.go;render();scrollTo(0,0);});
   $('[data-add]').onclick=()=>captura();
 }
-function render(){ if (S.view==='importar' && S.imp) return vRevision(); ({home:vHome, analisis:vAnalisis, movs:vMovs, ajustes:vAjustes, importar:vImportar, chat:vChat, aprobar:vAprobar, deudas:vDeudas})[S.view](); }
+function render(){ if (S.view==='importar' && S.imp) return vRevision(); ({home:vHome, analisis:vAnalisis, movs:vMovs, ajustes:vAjustes, importar:vImportar, chat:vChat, aprobar:vAprobar, deudas:vDeudas, patrimonio:vPatrimonio})[S.view](); }
 /* ===== Almacenamiento auxiliar en OneDrive (no toca tu Excel) ===== */
 const APPDIR = 'Finanzas App';
 async function odGetJSON(path, dflt){
@@ -803,7 +803,7 @@ function vHome(){
     <button class="chip" data-go="ajustes" aria-label="Ajustes" style="width:44px;height:44px;padding:0;display:flex;align-items:center;justify-content:center">${ic('gear',18)}</button>
    </div></header>
   <div class="pad cols"><div class="col" style="display:flex;flex-direction:column">
-  ${P ? `<div class="hero"><span class="eyebrow">Patrimonio neto</span><span class="big num">${HM(P.neto)}</span>
+  ${P ? `<div class="hero" id="gopat" style="cursor:pointer"><span class="eyebrow">Patrimonio neto <span class="gd" style="text-transform:none;letter-spacing:0">· ver propiedades ›</span></span><span class="big num">${HM(P.neto)}</span>
     <div class="row small" style="justify-content:flex-start;gap:16px"><span class="mut">Activos <b style="color:var(--tx)">${HM(P.total)}</b></span><span class="mut">Deudas <b style="color:var(--tx)">${HM(P.deudas)}</b></span></div>
     <div class="track" style="height:6px"><i style="width:${S.hide?0:(P.total?Math.max(0,P.neto/P.total*100):0)}%;background:var(--gr)"></i></div></div>` : ''}
   ${R ? `<div class="sec"><div class="row"><h2>${MESES[m][0]+MESES[m].slice(1).toLowerCase()}</h2><a href="#" id="verA" style="font-size:13px;text-decoration:none">Ver detalle</a></div>
@@ -825,6 +825,7 @@ function vHome(){
   </div></div>`);
   const va=$('#verA'); if(va) va.onclick=e=>{e.preventDefault();S.view='analisis';render();};
   const gd=$('#godeu'); if(gd) gd.onclick=()=>{ S.view='deudas'; render(); scrollTo(0,0); };
+  const gp=$('#gopat'); if(gp) gp.onclick=()=>{ S.view='patrimonio'; render(); scrollTo(0,0); };
   appCfg().then(async()=>{ if (Date.now()-(S.ultSyncDeu||0) > 60000) { S.ultSyncDeu=Date.now(); const n = await aplicarCambiosDeudas().catch(()=>0); if (n) toast(`Tu asistente actualizó ${n} deuda${n>1?'s':''}`); if (asistRef()) deudasLeer().then(L=>{ S.deudas=L; return espejoDeudas(L); }).catch(()=>{});
     const ns = await aplicarCambiosSobres().catch(()=>0); if (ns) toast(`Tu asistente movió ${ns} cosa${ns>1?'s':''} en los sobres`);
     if (asistRef()) sobresConMovs().then(L=>{ S.sobres=L; return espejoSobres(L); }).catch(()=>{}); } }).catch(()=>{});
@@ -1520,6 +1521,108 @@ function opsSobAsist(ref, getCap, setCap, despues){
       .then(d=>avisar(d.aviso, `Tu asistente borró el sobre de ${x.nombre}`)),
   };
 }
+
+
+/* ===== Patrimonio: propiedades (hoja PATRIMONIO) ===== */
+const HP = 'PATRIMONIO';
+const P_CAMPOS = [ // col, clave, etiqueta, tipo
+  ['A','nombre','Nombre','txt'], ['C','mt2','Metros (m²)','num'], ['U','estac','Lugares de estacionamiento','txt'], ['D','valor','Valor actual','num'],
+  ['R','compra','Precio de compra','num'], ['F','link','Link de referencia','txt'], ['Q','dueno','A nombre de','txt'], ['P','escritura','¿Tiene escritura?','txt'],
+  ['I','estado','Estado (OCUPADO, AIRBNB, DESOCUPADO)','txt'], ['G','renta','Renta al mes','num'], ['T','mantto','Mantenimiento al mes','num'], ['S','predial','Predial al año','num'],
+  ['M','hipMes','Hipoteca: pago al mes','num'], ['O','hipSaldo','Hipoteca: cuánto se le debe al banco','num'], ['N','hipTiempo','Hipoteca: tiempo restante','txt'],
+];
+const P_PREVENTA = [ ['A','nombre','Nombre','txt'], ['C','mt2','Metros (m²)','num'], ['D','compra','Precio de compra','num'], ['F','pagado','Pagado','num'], ['G','pendiente','Pendiente','num'], ['H','entrega','Fecha de entrega aprox.','txt'], ['U','estac','Lugares de estacionamiento','txt'] ];
+const colN = c => [...c].reduce((a,ch)=>a*26+ch.charCodeAt(0)-64,0)-1;
+const vNum = v => (typeof v==='number') ? v : (/^\s*\$?\s*-?\s*$/.test(String(v??'')) ? 0 : num(v));
+function seccionDe(a){ const t=norm(a); if (/^desocupados y aun no entregad/.test(t)) return 'noent'; if (/^desocupados/.test(t)) return 'desoc'; if (/^inversiones en preventa/.test(t)) return 'prev'; if (/^inmuebles propios vivienda/.test(t)) return 'viv'; if (/^deudas e hipotecas/.test(t)) return 'fin'; return null; }
+async function propiedadesLeer(){
+  const r = await g(`${ws(HP)}/range(address='A1:V34')?$select=values,formulas`);
+  const V = r.values, F = r.formulas; const out = []; let sec = 'rent';
+  for (let i=3;i<V.length;i++){ const row=i+1, a=String(V[i][0]??'').trim(); const nueva = seccionDe(a); if (nueva) { sec = nueva; if (sec==='fin') break; continue; }
+    if (!a || String(F[i][3]).startsWith('=SUM') || a.length>60) continue;
+    const cel = c => V[i][colN(c)], esF = c => String(F[i][colN(c)]??'').startsWith('=');
+    const camp = sec==='prev' ? P_PREVENTA : P_CAMPOS; const o = { row, sec, f:{} };
+    for (const [c,k,,t] of camp) { const v = cel(c); o[k] = t==='num' ? vNum(v) : String(v??'').trim(); o.f[k] = esF(c); }
+    if (sec!=='prev') { o.hipFecha = V[i][colN('V')]; o.neto = vNum(V[i][colN('H')]); }
+    out.push(o); }
+  return out;
+}
+const mesesEntre = (a, b) => (b.getFullYear()-a.getFullYear())*12 + (b.getMonth()-a.getMonth());
+async function hipotecasAlDia(L){
+  const hoy = new Date(), ini = new Date(hoy.getFullYear(), hoy.getMonth(), 1); let n = 0;
+  for (const p of L) { if (p.sec==='prev' || !(p.hipMes>0) || !(p.hipSaldo>0) || p.f.hipSaldo) continue;
+    const base = typeof p.hipFecha==='number' && p.hipFecha>20000 ? fromSerial(p.hipFecha) : null;
+    if (!base) { await patchRange(HP, `V${p.row}:V${p.row}`, [[toSerial(ini)]]); p.hipFecha = toSerial(ini); continue; }
+    const m = mesesEntre(base, hoy); if (m <= 0) continue;
+    const nuevo = Math.max(0, +(p.hipSaldo - p.hipMes*m).toFixed(2));
+    await patchRange(HP, `O${p.row}:O${p.row}`, [[nuevo]]); await patchRange(HP, `V${p.row}:V${p.row}`, [[toSerial(ini)]]);
+    p.hipSaldo = nuevo; p.hipFecha = toSerial(ini); n++; }
+  return n;
+}
+async function prepararHojaPatrimonio(){
+  const h = await getRange(HP, 'U3:V3');
+  if (!String(h[0][0]||'').trim() || !String(h[0][1]||'').trim()) await patchRange(HP, 'U3:V3', [['ESTACIONAMIENTO','HIPOTECA ACTUALIZADA AL']]);
+}
+const SEC_TXT = { rent:'Rentadas', desoc:'Desocupadas', noent:'Desocupadas y aún no entregadas', prev:'En preventa', viv:'Vivienda propia' };
+async function vPatrimonio(){
+  const filtro = S.patFiltro || 'todas';
+  shell(`<header class="top"><div><div class="eyebrow">Inmuebles</div><h1>Patrimonio</h1></div><button class="chip" id="bk">Volver</button></header>
+  <div class="pad narrow" id="pl" style="display:flex;flex-direction:column;gap:10px"><div class="spin"></div></div>`);
+  $('#bk').onclick=()=>{ S.view='home'; render(); };
+  let L;
+  try { if (!DEMO) { await prepararHojaPatrimonio(); L = await propiedadesLeer(); const n = await hipotecasAlDia(L); if (n) toast(`Se bajó la mensualidad de ${n} hipoteca${n>1?'s':''}`); } else L = DEMO_PROPS; }
+  catch(e) { $('#pl').innerHTML = `<div class="warn" style="color:var(--err)">${esc(e.message)}</div>`; return; }
+  S.props = L;
+  const act = L.filter(p=>p.sec!=='prev');
+  const valor = act.reduce((a,p)=>a+p.valor,0), deuda = act.reduce((a,p)=>a+(p.hipSaldo||0),0), mens = act.reduce((a,p)=>a+(p.hipMes||0),0), renta = act.reduce((a,p)=>a+(p.renta||0),0);
+  const prev = L.filter(p=>p.sec==='prev'); const prevPend = prev.reduce((a,p)=>a+(p.pendiente||0),0);
+  const F = { todas:p=>true, rent:p=>p.sec==='rent', desoc:p=>p.sec==='desoc'||p.sec==='noent', hip:p=>p.hipMes>0||p.hipSaldo>0, prev:p=>p.sec==='prev', viv:p=>p.sec==='viv' };
+  const lista = L.filter(F[filtro]);
+  const badge = p => { const e = norm(p.estado); const c = /desoc/.test(e)||p.sec==='desoc'||p.sec==='noent' ? ['#FCF4F1','var(--err)'] : /airbnb/.test(e) ? ['#EEF2FA','var(--gr)'] : ['#F4FAF6','#2E6B47'];
+    const t = p.sec==='prev' ? 'PREVENTA' : p.sec==='viv' ? 'VIVIENDA' : p.sec==='noent' ? 'NO ENTREGADO' : (p.estado || (p.sec==='desoc'?'DESOCUPADO':'')); return t?`<span style="font-size:11px;font-weight:650;padding:3px 8px;border-radius:8px;background:${c[0]};color:${c[1]}">${esc(t)}</span>`:''; };
+  $('#pl').innerHTML = `<div class="hero"><span class="eyebrow">Valor de tus inmuebles</span><span class="big num">${HM(valor)}</span>
+     <div class="row small" style="justify-content:flex-start;gap:14px;flex-wrap:wrap"><span class="mut">Debes al banco <b style="color:var(--tx)">${HM(deuda)}</b></span><span class="mut">Hipotecas <b style="color:var(--tx)">${H(mens)}</b>/mes</span><span class="mut">Rentas <b style="color:#2E6B47">${H(renta)}</b>/mes</span></div>
+     ${prev.length?`<span class="small mut">Preventa: ${prev.length} · pendiente de pagar ${H(prevPend)}</span>`:''}</div>
+    <div class="chips">${[['todas','Todas'],['rent','Rentadas'],['desoc','Desocupadas'],['hip','Con hipoteca'],['prev','Preventa'],['viv','Vivienda']].map(([k,l])=>`<button class="chip ${filtro===k?'on':''}" data-pf="${k}">${l}</button>`).join('')}</div>
+    ${lista.map(p=>`<button class="card" data-p="${p.row}" style="display:flex;flex-direction:column;gap:6px;text-align:left;width:100%;cursor:pointer">
+      <div class="row" style="width:100%"><b style="font-size:15px;min-width:0">${esc(p.nombre)}</b><b class="num" style="font-size:16px;white-space:nowrap">${HM(p.sec==='prev'?p.compra:p.valor)}</b></div>
+      <div class="row small" style="width:100%;justify-content:flex-start;gap:8px;flex-wrap:wrap">${badge(p)}${p.mt2?`<span class="mut">${p.mt2} m²</span>`:''}${p.estac?`<span class="mut">· ${esc(p.estac)} estac.</span>`:''}${p.renta?`<span class="mut">· renta ${fmt(p.renta)}</span>`:''}${p.dueno?`<span class="mut">· ${esc(p.dueno)}</span>`:''}</div>
+      ${p.sec==='prev' ? `<div class="small"><span class="mut">Pagado</span> <b>${fmt(p.pagado)}</b> · <span class="mut">pendiente</span> <b style="color:var(--gd)">${fmt(p.pendiente)}</b>${p.entrega?` · entrega ${esc(p.entrega)}`:''}</div><div class="track"><i style="width:${p.compra?Math.min(100,p.pagado/p.compra*100):0}%;background:var(--gr)"></i></div>`
+        : (p.hipMes>0||p.hipSaldo>0) ? `<div class="small"><span class="mut">Hipoteca</span> <b>${fmt(p.hipMes)}</b>/mes · <span class="mut">debes al banco</span> <b style="color:var(--err)">${fmt(p.hipSaldo)}</b></div>` : '<div class="small mut">Sin hipoteca</div>'}
+    </button>`).join('') || '<div class="card mut">No hay propiedades en este filtro.</div>'}
+    <div class="small mut" style="text-align:center">Se lee y guarda en tu hoja PATRIMONIO. Cada mes, a la deuda con el banco se le resta la mensualidad de la hipoteca.</div>`;
+  $('#pl').querySelectorAll('[data-pf]').forEach(b=>b.onclick=()=>{ S.patFiltro=b.dataset.pf; vPatrimonio(); });
+  $('#pl').querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>editarPropiedad(L.find(p=>p.row===+b.dataset.p)));
+}
+function editarPropiedad(p){
+  const camp = p.sec==='prev' ? P_PREVENTA : P_CAMPOS;
+  const sh=document.createElement('div'); sh.className='sheet'; document.body.appendChild(sh);
+  const close=()=>sh.remove(); sh.onclick=e=>{ if(e.target===sh) close(); };
+  const plusv = p.sec!=='prev' && p.compra && p.valor ? p.valor - p.compra : null;
+  sh.innerHTML = `<div class="panel" role="dialog" aria-label="Propiedad">
+    <div class="row"><button class="chip" data-x aria-label="Cerrar" style="width:44px;height:44px;padding:0;display:flex;align-items:center;justify-content:center">${ic('x',20,2)}</button><h2 style="font-size:16px;text-align:center">${esc(p.nombre)}</h2><span style="width:44px"></span></div>
+    ${p.sec!=='prev'?`<div class="grid2"><div class="tile"><span class="l">Valor actual</span><span class="v num">${fmtM(p.valor)}</span></div><div class="tile"><span class="l">${plusv!=null?'Ganancia vs compra':'Renta neta al mes'}</span><span class="v num" style="color:${plusv==null||plusv>=0?'#2E6B47':'var(--err)'}">${plusv!=null?fmtM(plusv):fmt(p.neto)}</span></div></div>`:''}
+    ${p.link?`<a class="btn sm ghost" href="${esc(p.link)}" target="_blank" rel="noopener" style="display:flex;align-items:center;justify-content:center;text-decoration:none">Ver link de referencia</a>`:''}
+    ${camp.map(([c,k,l,t])=>`<label class="f">${l}${p.f[k]?' <span style="font-size:11px">(se calcula en tu Excel)</span>':''}<input class="in" data-k="${k}" ${t==='num'?'inputmode="decimal"':''} value="${esc(t==='num'?(p[k]||''):p[k])}" ${p.f[k]?'disabled':''}></label>`).join('')}
+    <div id="pmsg"></div>
+    <button class="btn" id="pok">Guardar en mi Excel</button>
+  </div>`;
+  sh.querySelector('[data-x]').onclick=close;
+  $('#pok',sh).onclick=async()=>{
+    const b=$('#pok',sh); b.disabled=true; b.textContent='Guardando…';
+    try {
+      for (const [c,k,,t] of camp) { if (p.f[k]) continue; const el=sh.querySelector(`[data-k="${k}"]`); const raw = el.value.trim(); const v = t==='num' ? (raw===''?'':num(raw.replace(/,/g,''))) : txtCel(raw);
+        const antes = t==='num' ? (p[k]||'') : (p[k]||''); if (String(v) === String(antes)) continue;
+        if (!DEMO) await patchRange(HP, `${c}${p.row}:${c}${p.row}`, [[v]]);
+        if (k==='hipSaldo' && !DEMO) { const hoy=new Date(); await patchRange(HP, `V${p.row}:V${p.row}`, [[toSerial(new Date(hoy.getFullYear(),hoy.getMonth(),1))]]); }
+        p[k] = t==='num' ? (v===''?0:v) : raw; }
+      close(); toast('✓ Guardado en tu Excel'); S.patri = null; loadAll().catch(()=>{}); vPatrimonio();
+    } catch(e) { b.disabled=false; b.textContent='Guardar en mi Excel'; $('#pmsg',sh).innerHTML=`<div class="warn" style="color:var(--err)">${esc(e.message)}</div>`; }
+  };
+}
+const DEMO_PROPS = [ { row:4, sec:'rent', f:{}, nombre:'CARSO GUSTAVO BAZ 503', mt2:59.35, estac:'1', valor:3000000, compra:2124848, link:'', dueno:'Joseph attia', escritura:'SI', estado:'OCUPADO', renta:15700, mantto:1645, predial:4000, hipMes:18000, hipSaldo:1442835, hipTiempo:'', neto:14055 },
+  { row:17, sec:'desoc', f:{}, nombre:'Pirámides 141 PH01', mt2:240, estac:'2', valor:7000000, compra:6100000, link:'', dueno:'Joseph attia', escritura:'Si', estado:'DESOCUPADO', renta:0, mantto:5000, predial:0, hipMes:0, hipSaldo:0, hipTiempo:'', neto:0 },
+  { row:24, sec:'prev', f:{}, nombre:'ALHENA 1806', mt2:81.56, compra:5592000, pagado:282000, pendiente:5492000, entrega:'', estac:'' } ];
 
 /* ===== Captura rápida ===== */
 function captura(){
