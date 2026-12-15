@@ -941,7 +941,7 @@ async function reportePDF(m){
     const html = `<div id="rep">
      <div style="display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid #1F3C88;padding-bottom:10px;margin-bottom:18px"><div><div style="font-size:11px;letter-spacing:.1em;color:#9C7A2B;text-transform:uppercase">Reporte mensual</div><h1 style="margin:2px 0 0;font-family:Georgia,serif;font-size:28px;color:#1C2333">${MESES[m][0]+MESES[m].slice(1).toLowerCase()} ${S.year}</h1></div><div style="font-size:12px;color:#666">Joseph Attia · ${new Date().toLocaleDateString('es-MX')}</div></div>
      <div style="display:flex;gap:12px;margin-bottom:18px">
-      <div style="flex:1;border:1px solid #E7DFD2;border-radius:10px;padding:12px"><div style="font-size:11px;color:#666">Te quedó (ingresos − pagos)</div><div style="font-size:24px;font-weight:700;color:${res>=0?'#2E6B47':'#B4442C'}">${fmt(res)}</div><div style="font-size:11px;color:#666">Acumulado del año: ${fmt(acum)}</div></div>
+      <div style="flex:1;border:1px solid #E7DFD2;border-radius:10px;padding:12px"><div style="font-size:11px;color:#666">Te quedó (ingresos − pagos)</div><div style="font-size:24px;font-weight:700;color:${res>=0?'#2E6B47':'#B4442C'}">${fmt(res)}</div></div>
      </div>
      <h2 style="font-size:14px;color:#1F3C88;margin:0 0 6px">Resumen del mes</h2>
      <table>${row('Ingresos',R.INGRESOS)}${row('Pagos y deudas',R.PAGOS)}${row('Resultado (ingresos − pagos)',res,1)}${row('Gastos',R.GASTOS)}${row('Donativos',R.DONATIVOS)}${row('Ahorro / inversión',R.AHORROS)}${row('Maaser 10%',0.1*res)}</table>
