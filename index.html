@@ -1332,9 +1332,21 @@ function demoUsed(sheet){
 let ULT_VISTA = Date.now();
 document.addEventListener('visibilitychange', async ()=>{
   if (document.hidden) { ULT_VISTA = Date.now(); return; }
-  if (!S.loaded || DEMO || ls.get('asist') || Date.now()-ULT_VISTA < 60000 || document.querySelector('.sheet') || S.imp) return;
-  try { S.months={}; await loadAll(); if (['home','movs','analisis'].includes(S.view)) render(); } catch(e) {}
+  if (Date.now()-ULT_VISTA < 20000) return;
+  refrescarSilencioso();
 });
+const huella = () => { try { return JSON.stringify([S.resumen, S.patri, Object.keys(S.months).sort().map(k=>TIPOS.map(T=>S.months[k][T.k].rows.map(r=>[r.row,r.monto,r.desc,r.cat,r.cuenta])))]); } catch(e) { return ''; } };
+let REFRESCANDO = false;
+async function refrescarSilencioso(){
+  if (REFRESCANDO || !S.loaded || DEMO || ls.get('asist') || document.hidden || document.querySelector('.sheet') || S.imp) return;
+  const enfocado = document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName); if (enfocado) return;
+  if (!['home','movs','analisis'].includes(S.view)) return;
+  REFRESCANDO = true;
+  try { const antes = huella(); const vistos = Object.keys(S.months).map(Number); S.months = {}; await loadAll(); await Promise.all(vistos.map(i=>loadMonth(i).catch(()=>{})));
+    if (huella() !== antes && !document.querySelector('.sheet')) { const y = scrollY; render(); scrollTo(0, y); } } catch(e) {}
+  REFRESCANDO = false;
+}
+setInterval(refrescarSilencioso, 45000);
 boot();
 </script>
 </body>
