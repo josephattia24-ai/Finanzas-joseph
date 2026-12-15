@@ -825,6 +825,7 @@ function vHome(){
   </div></div>`);
   const va=$('#verA'); if(va) va.onclick=e=>{e.preventDefault();S.view='analisis';render();};
   const gd=$('#godeu'); if(gd) gd.onclick=()=>{ S.view='deudas'; render(); scrollTo(0,0); };
+  appCfg().then(async()=>{ if (Date.now()-(S.ultSyncDeu||0) > 60000) { S.ultSyncDeu=Date.now(); const n = await aplicarCambiosDeudas().catch(()=>0); if (n) toast(`Tu asistente actualizó ${n} deuda${n>1?'s':''}`); if (asistRef()) deudasLeer().then(L=>{ S.deudas=L; return espejoDeudas(L); }).catch(()=>{}); } }).catch(()=>{});
   appCfg().then(()=>capPendientes()).then(p=>{ if(!p||!p.length||S.view!=='home') return; const col=$('.cols .col'); if(!col) return;
     col.insertAdjacentHTML('afterbegin', `<button class="card row" id="capav" style="width:100%;margin-bottom:12px;border-color:var(--gd);background:var(--gdd);cursor:pointer;text-align:left"><span><b>Tu asistente capturó ${p.length} movimiento${p.length>1?'s':''}</b><br><span class="small mut">Revísalos y pásalos a tu Excel</span></span><span class="gd" style="font-weight:700">Ver</span></button>`);
     $('#capav').onclick=()=>{ S.view='aprobar'; render(); }; }).catch(()=>{});
@@ -1075,8 +1076,10 @@ async function vAsistente(){
     const cuentas = cap.data.cuentas && cap.data.cuentas.length ? cap.data.cuentas : ['Efectivo'];
     if (!st.cuenta || !cuentas.includes(st.cuenta)) st.cuenta = cuentas.find(c=>/efectivo/i.test(c)) || cuentas[0];
     const mios = cap.data.items.filter(x=>!S.me || !x.por || norm(x.por)===norm(S.me.mail||S.me.userPrincipalName||'')).slice().reverse().slice(0,40);
+    const tabs = `<div class="seg" id="atab"><button data-tab="cap" class="${(st.tab||'cap')==='cap'?'on':''}">Capturar</button><button data-tab="deu" class="${st.tab==='deu'?'on':''}">Deudas</button></div>`;
+    if (st.tab === 'deu') return pintarDeudasAsist(tabs);
     $('#app').innerHTML = `<header class="top"><div><div class="eyebrow">Captura</div><h1>Registrar movimiento</h1></div><button class="chip" id="ref" aria-label="Actualizar" style="width:44px;height:44px;padding:0;display:flex;align-items:center;justify-content:center">${ic('refresh',18)}</button></header>
-    <div class="pad narrow" style="display:flex;flex-direction:column;gap:14px">
+    <div class="pad narrow" style="display:flex;flex-direction:column;gap:14px">${tabs}
      <div class="seg">${TIPOS.map(t=>`<button data-t="${t.k}" class="${st.tipo===t.k?'on':''}">${t.l}</button>`).join('')}</div>
      <div class="amt"><span>$</span><input id="m" inputmode="decimal" placeholder="0" value="${esc(st.monto)}" aria-label="Monto"></div>
      <div class="chips" style="justify-content:center">${[['Hoy',hoy],['Ayer',ayer]].map(([l,d])=>`<button class="chip ${same(st.fecha,d)?'on':''}" data-d="${d.toISOString()}">${l}</button>`).join('')}<input type="date" class="chip" id="fd" value="${hoyISO(st.fecha)}"></div>
@@ -1088,6 +1091,7 @@ async function vAsistente(){
      <div class="sec"><h2>Tus capturas</h2><div class="list card" style="padding:4px 14px">${mios.length ? mios.map(x=>`<div class="it"><div style="min-width:0"><div class="t">${esc(x.desc)}</div><div class="s">${esc(x.cuenta)} · ${fechaTxt(isoDate(x.fecha))} · ${TIPOS.find(t=>t.k===x.tipo).l} · <b style="color:${x.estado==='aprobado'?'#2E6B47':x.estado==='rechazado'?'var(--err)':'var(--gd)'}">${ESTADO_TXT[x.estado]||''}</b></div></div><div style="text-align:right"><div class="num">${fmt(x.monto)}</div>${x.estado==='pendiente'?`<button class="chip" data-del="${esc(x.id)}" style="height:28px;font-size:12px;margin-top:4px">Borrar</button>`:''}</div></div>`).join('') : '<div class="it mut">Aún no has capturado nada.</div>'}</div></div>
      <button class="btn sm ghost" id="out" style="border-color:#D6CDBC;color:var(--mut)">Cerrar sesión</button>
     </div>`;
+    $('#atab').querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{ st.tab=b.dataset.tab; pintar(); scrollTo(0,0); });
     $('#app').querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{ st.tipo=b.dataset.t; pintar(); });
     $('#app').querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>{ st.fecha=new Date(b.dataset.d); pintar(); });
     $('#fd').onchange=e=>{ if(e.target.value){ st.fecha=isoDate(e.target.value); pintar(); } };
@@ -1107,6 +1111,25 @@ async function vAsistente(){
       catch(e){ ok.disabled=false; ok.textContent='Enviar'; msg.innerHTML=`<div class="warn" style="color:var(--err)">${esc(e.message)}</div>`; }
     };
   };
+  function pintarDeudasAsist(tabs){
+    const L = (cap.data.deudas||[]).map(d=>({ ...d }));
+    $('#app').innerHTML = `<header class="top"><div><div class="eyebrow">Deudas de Joseph</div><h1>Deudas</h1></div><button class="chip" id="ref" aria-label="Actualizar" style="width:44px;height:44px;padding:0;display:flex;align-items:center;justify-content:center">${ic('refresh',18)}</button></header>
+    <div class="pad narrow" style="display:flex;flex-direction:column;gap:10px">${tabs}
+     ${cap.data.deudas ? htmlDeudas(L, true) : '<div class="card mut">Joseph todavía no ha abierto su app para compartir sus deudas. En cuanto la abra, aparecen aquí.</div>'}
+     ${(cap.data.deudaCambios||[]).length?`<div class="small mut" style="text-align:center">${cap.data.deudaCambios.length} cambio${cap.data.deudaCambios.length>1?'s':''} esperando a que Joseph abra su app para pasarlos a su Excel.</div>`:''}
+    </div>`;
+    $('#atab').querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{ st.tab=b.dataset.tab; pintar(); scrollTo(0,0); });
+    $('#ref').onclick=cargar;
+    const ops = { boton:'Guardar', firma:' (asistente)', despues: () => pintar(),
+      guardar: nd => capGuardar(ref, D => { D.deudaCambios = D.deudaCambios||[]; D.deudas = D.deudas||[];
+        if (!nd.row && !nd.tmp) nd.tmp = rnd(8);
+        D.deudaCambios.push({ id:rnd(9), tipo:'set', row:nd.row||null, tmp:nd.tmp||null, data:{ nombre:nd.nombre, monto:nd.monto, moneda:nd.moneda, interes:nd.interes, periodo:nd.periodo, notas:nd.notas }, por:S.me?(S.me.mail||''):'', fecha:new Date().toISOString() });
+        const i = D.deudas.findIndex(x=>(nd.row && x.row===nd.row) || (nd.tmp && x.tmp===nd.tmp)); const m = espejo([nd])[0]; if (i>=0) D.deudas[i]=m; else D.deudas.push(m); }).then(d=>{ cap.data=d; }),
+      borrar: od => capGuardar(ref, D => { D.deudaCambios = D.deudaCambios||[]; D.deudaCambios.push({ id:rnd(9), tipo:'borrar', row:od.row||null, tmp:od.tmp||null, por:S.me?(S.me.mail||''):'', fecha:new Date().toISOString() });
+        D.deudas = (D.deudas||[]).filter(x=>!((od.row && x.row===od.row) || (od.tmp && x.tmp===od.tmp))); }).then(d=>{ cap.data=d; }) };
+    const nd=$('#nd'); if(nd) nd.onclick=()=>editarDeuda({ nombre:'', monto:0, moneda:'MXN', interes:0, periodo:'anual', notas:'' }, ops);
+    $('#app').querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>{ const d = L.find(x=>(x.row?'r'+x.row:'t'+x.tmp)===b.dataset.d); if (d) editarDeuda({ ...d }, ops); });
+  }
   async function cargar(){ try { cap = await capLeer(ref); pintar(); } catch(e) {
     $('#app').innerHTML = `<div class="center"><h1>Sin acceso</h1><p class="mut">No pude abrir el archivo de capturas. Pídele a Joseph que te vuelva a mandar el link.</p><p class="small" style="color:var(--err)">${esc(e.message)}</p><button class="btn" id="re">Reintentar</button></div>`; $('#re').onclick=cargar; } }
   $('#app').innerHTML = `<div class="center"><div class="spin"></div></div>`;
@@ -1190,28 +1213,55 @@ async function deudaBorrar(d){
   await patchRange(HOJA_DEU, `A${d.row}:G${d.row}`, [['','','','','','','']]);
 }
 const fmtMon = (n, mon) => mon==='USD' ? 'US' + fmt(n) : fmt(n);
+const espejo = L => L.map(d=>({ row:d.row||null, tmp:d.tmp||null, nombre:d.nombre, monto:d.monto, moneda:d.moneda, interes:d.interes, periodo:d.periodo, notas:d.notas }));
+async function espejoDeudas(L){
+  const ref = asistRef(); if (!ref || ls.get('asist')) return;
+  const nuevo = JSON.stringify(espejo(L)); if (S.ultEspejo === nuevo) return;
+  const { data } = await capLeer(ref); if (JSON.stringify(data.deudas||null) === nuevo && !(data.deudaCambios||[]).length) { S.ultEspejo = nuevo; return; }
+  if ((data.deudaCambios||[]).length) return; // primero se aplican sus cambios
+  await capGuardar(ref, D => { D.deudas = JSON.parse(nuevo); }); S.ultEspejo = nuevo;
+}
+async function aplicarCambiosDeudas(){
+  const ref = asistRef(); if (!ref || ls.get('asist')) return 0;
+  let cap; try { cap = await capLeer(ref); } catch(e) { return 0; }
+  const pend = cap.data.deudaCambios || []; if (!pend.length) return 0;
+  let L = await deudasLeer(); const tmpRow = {}; const hechos = [];
+  for (const c of pend) {
+    const row = c.row || tmpRow[c.tmp] || null;
+    if (c.tipo === 'borrar') { if (row) { await deudaBorrar({ row }); L = L.filter(x=>x.row!==row); } }
+    else { const d = { ...c.data, row }; delete d.tmp; await deudaGuardar(d, L); if (!row && c.tmp) tmpRow[c.tmp] = d.row; const i = L.findIndex(x=>x.row===d.row); if (i>=0) L[i] = d; else L.push(d); }
+    hechos.push(c.id);
+  }
+  await capGuardar(ref, D => { D.deudaCambios = (D.deudaCambios||[]).filter(c=>!hechos.includes(c.id)); if (!D.deudaCambios.length) D.deudas = espejo(L); });
+  S.ultEspejo = null; return hechos.length;
+}
+function htmlDeudas(L, asist){
+  const tot = mon => L.filter(d=>d.moneda===mon).reduce((a,d)=>a+d.monto,0);
+  const tMX = tot('MXN'), tUS = tot('USD');
+  const intMes = L.filter(d=>d.moneda==='MXN').reduce((a,d)=>a + (d.interes ? d.monto*d.interes/100/(d.periodo==='mensual'?1:12) : 0), 0);
+  const intTxt = d => d.interes ? `${d.interes}% ${d.periodo==='mensual'?'mensual':'anual'}` : 'Sin interés';
+  const key = d => d.row ? 'r'+d.row : 't'+d.tmp;
+  return `<div class="hero"><span class="eyebrow">Total</span><span class="big num">${fmt(tMX)}</span>${tUS?`<span class="num" style="font-size:18px;font-weight:600;color:var(--gr)">+ US${fmt(tUS)}</span>`:''}${intMes?`<span class="small">Cuestan ≈ <b class="gd num">${fmt(intMes)}</b> al mes en intereses</span>`:''}<span class="small mut">${L.length} deuda${L.length===1?'':'s'}${asist?'':` · se guardan en la hoja “${HOJA_DEU}” de tu Excel`}</span></div>
+    <button class="btn" id="nd">+ Agregar deuda</button>
+    ${L.slice().sort((a,b)=>(b.moneda==='MXN'?b.monto:b.monto*18)-(a.moneda==='MXN'?a.monto:a.monto*18)).map(d=>`<button class="card" data-d="${key(d)}" style="display:flex;flex-direction:column;gap:6px;text-align:left;width:100%;cursor:pointer">
+      <div class="row" style="width:100%"><b style="font-size:16px">${esc(d.nombre)}</b><b class="num" style="font-size:17px">${fmtMon(d.monto,d.moneda)}</b></div>
+      <div class="small ${d.interes?'gd':'mut'}">${intTxt(d)}${d.interes?` · ≈ ${fmtMon(d.monto*d.interes/100/(d.periodo==='mensual'?1:12),d.moneda)} al mes`:''}</div>
+      ${d.notas?`<div class="small" style="background:var(--s2);border-radius:10px;padding:8px 10px;white-space:pre-wrap">${esc(d.notas)}</div>`:''}
+    </button>`).join('') || '<div class="card mut">No hay deudas registradas.</div>'}`;
+}
 async function vDeudas(){
   shell(`<header class="top"><div><div class="eyebrow">A quién le debo</div><h1>Deudas</h1></div><button class="chip" id="bk">Volver</button></header>
   <div class="pad narrow" id="dl" style="display:flex;flex-direction:column;gap:10px"><div class="spin"></div></div>`);
   $('#bk').onclick=()=>{ S.view='home'; render(); };
   let L;
-  try { L = await deudasLeer(); } catch(e) { $('#dl').innerHTML = `<div class="warn" style="color:var(--err)">${esc(e.message)}</div>`; return; }
-  S.deudas = L;
-  const tot = mon => L.filter(d=>d.moneda===mon).reduce((a,d)=>a+d.monto,0);
-  const tMX = tot('MXN'), tUS = tot('USD');
-  const intMes = L.filter(d=>d.moneda==='MXN').reduce((a,d)=>a + (d.interes ? d.monto*d.interes/100/(d.periodo==='mensual'?1:12) : 0), 0);
-  const intTxt = d => d.interes ? `${d.interes}% ${d.periodo==='mensual'?'mensual':'anual'}` : 'Sin interés';
-  $('#dl').innerHTML = `<div class="hero"><span class="eyebrow">Total que debes</span><span class="big num">${fmt(tMX)}</span>${tUS?`<span class="num" style="font-size:18px;font-weight:600;color:var(--gr)">+ US${fmt(tUS)}</span>`:''}${intMes?`<span class="small">Te cuestan ≈ <b class="gd num">${fmt(intMes)}</b> al mes en intereses</span>`:''}<span class="small mut">${L.length} deuda${L.length===1?'':'s'} · se guardan en la hoja “${HOJA_DEU}” de tu Excel</span></div>
-    <button class="btn" id="nd">+ Agregar deuda</button>
-    ${L.slice().sort((a,b)=>(b.moneda==='MXN'?b.monto:b.monto*18)-(a.moneda==='MXN'?a.monto:a.monto*18)).map(d=>`<button class="card" data-d="${d.row}" style="display:flex;flex-direction:column;gap:6px;text-align:left;width:100%;cursor:pointer">
-      <div class="row" style="width:100%"><b style="font-size:16px">${esc(d.nombre)}</b><b class="num" style="font-size:17px">${fmtMon(d.monto,d.moneda)}</b></div>
-      <div class="small ${d.interes?'gd':'mut'}">${intTxt(d)}${d.interes&&d.periodo==='anual'?` · ≈ ${fmtMon(d.monto*d.interes/100/12,d.moneda)} al mes`:''}${d.interes&&d.periodo==='mensual'?` · ≈ ${fmtMon(d.monto*d.interes/100,d.moneda)} al mes`:''}</div>
-      ${d.notas?`<div class="small" style="background:var(--s2);border-radius:10px;padding:8px 10px;white-space:pre-wrap">${esc(d.notas)}</div>`:''}
-    </button>`).join('') || '<div class="card mut">No tienes deudas registradas.</div>'}`;
+  try { const n = await aplicarCambiosDeudas(); if (n) toast(`Se aplicaron ${n} cambio${n>1?'s':''} de tu asistente`); L = await deudasLeer(); } catch(e) { $('#dl').innerHTML = `<div class="warn" style="color:var(--err)">${esc(e.message)}</div>`; return; }
+  S.deudas = L; espejoDeudas(L).catch(()=>{});
+  $('#dl').innerHTML = htmlDeudas(L, false);
   $('#nd').onclick=()=>editarDeuda({ nombre:'', monto:0, moneda:'MXN', interes:0, periodo:'anual', notas:'' });
-  $('#dl').querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>editarDeuda({ ...L.find(x=>x.row===+b.dataset.d) }));
+  $('#dl').querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>editarDeuda({ ...L.find(x=>'r'+x.row===b.dataset.d) }));
 }
-function editarDeuda(d){
+const OPS_EXCEL = { guardar: nd => deudaGuardar(nd, S.deudas||[]), borrar: d => deudaBorrar(d), despues: () => vDeudas(), boton:'Guardar en mi Excel', firma:'' };
+function editarDeuda(d, ops = OPS_EXCEL){
   const sh=document.createElement('div'); sh.className='sheet'; document.body.appendChild(sh);
   const close=()=>sh.remove(); sh.onclick=e=>{ if(e.target===sh) close(); };
   sh.innerHTML = `<div class="panel" role="dialog" aria-label="Deuda">
@@ -1224,7 +1274,7 @@ function editarDeuda(d){
      <label class="f">Cada<select class="in" id="dp"><option value="anual" ${d.periodo!=='mensual'?'selected':''}>Año</option><option value="mensual" ${d.periodo==='mensual'?'selected':''}>Mes</option></select></label></div>
     <label class="f">Notas: cómo lo vas a pagar<textarea class="in" id="dno" rows="4" style="height:auto;padding:10px">${esc(d.notas)}</textarea></label>
     <div id="dmsg"></div>
-    <button class="btn" id="dok">Guardar en mi Excel</button>
+    <button class="btn" id="dok">${ops.boton}</button>
     ${d.row?'<button class="btn sm ghost" id="ddel" style="border-color:#E2C3BA;color:var(--err)">Borrar deuda</button>':''}
   </div>`;
   sh.querySelector('[data-x]').onclick=close;
@@ -1234,19 +1284,19 @@ function editarDeuda(d){
     if(!(m>0)) return $('#dmsg',sh).innerHTML='<div class="warn">Escribe la cantidad.</div>';
     Object.assign(d, { nombre:n, monto:m, moneda:$('#dc',sh).value, interes:num($('#di',sh).value.replace(/,/g,'')), periodo:$('#dp',sh).value, notas:$('#dno',sh).value.trim() });
     const b=$('#dok',sh); b.disabled=true; b.textContent='Guardando…';
-    try { await deudaGuardar(d, S.deudas||[]); close(); toast('✓ Guardado'); vDeudas(); } catch(e) { b.disabled=false; b.textContent='Guardar en mi Excel'; $('#dmsg',sh).innerHTML=`<div class="warn" style="color:var(--err)">${esc(e.message)}</div>`; }
+    try { await ops.guardar(d); close(); toast('✓ Guardado'); ops.despues(); } catch(e) { b.disabled=false; b.textContent=ops.boton; $('#dmsg',sh).innerHTML=`<div class="warn" style="color:var(--err)">${esc(e.message)}</div>`; }
   };
   const ab=$('#dabb',sh); if(ab) ab.onclick=async()=>{
     const a=num($('#dab',sh).value.replace(/,/g,'')); if(!(a>0)) return $('#dmsg',sh).innerHTML='<div class="warn">Escribe cuánto pagaste.</div>';
     if (a > d.monto && !confirm(`Pagaste más de lo que debías (${fmtMon(d.monto,d.moneda)}). ¿La dejo en cero?`)) return;
     const queda = Math.max(0, +(d.monto - a).toFixed(2));
-    const linea = `${new Date().toLocaleDateString('es-MX',{day:'numeric',month:'short',year:'numeric'})}: abonaste ${fmtMon(a,d.moneda)}, quedan ${fmtMon(queda,d.moneda)}`;
+    const linea = `${new Date().toLocaleDateString('es-MX',{day:'numeric',month:'short',year:'numeric'})}: abonaste ${fmtMon(a,d.moneda)}, quedan ${fmtMon(queda,d.moneda)}${ops.firma}`;
     const nd = { ...d, monto:queda, notas: linea + (d.notas ? '\n' + d.notas : '') };
     ab.disabled=true; ab.textContent='…';
-    try { await deudaGuardar(nd, S.deudas||[]); close(); toast(queda ? `✓ Abono registrado. Quedan ${fmtMon(queda,d.moneda)}` : '✓ ¡Deuda liquidada!'); vDeudas(); }
+    try { await ops.guardar(nd); close(); toast(queda ? `✓ Abono registrado. Quedan ${fmtMon(queda,d.moneda)}` : '✓ ¡Deuda liquidada!'); ops.despues(); }
     catch(e){ ab.disabled=false; ab.textContent='Abonar'; $('#dmsg',sh).innerHTML=`<div class="warn" style="color:var(--err)">${esc(e.message)}</div>`; }
   };
-  const db=$('#ddel',sh); if(db) db.onclick=async()=>{ if(!confirm(`¿Borrar la deuda con ${d.nombre}? Se borra ese renglón de la hoja “${HOJA_DEU}”.`)) return; try { await deudaBorrar(d); close(); toast('Deuda borrada'); vDeudas(); } catch(e) { toast(e.message,true); } };
+  const db=$('#ddel',sh); if(db) db.onclick=async()=>{ if(!confirm(`¿Borrar la deuda con ${d.nombre}? `)) return; try { await ops.borrar(d); close(); toast('Deuda borrada'); ops.despues(); } catch(e) { toast(e.message,true); } };
 }
 
 /* ===== Captura rápida ===== */
