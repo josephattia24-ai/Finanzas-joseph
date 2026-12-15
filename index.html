@@ -1376,7 +1376,8 @@ const esNoExiste = e => /not ?(be )?found|itemNotFound|404|doesn.?t exist|no exi
 async function hojaAsegurar(nombre, head){
   try { return await getUsed(nombre); }
   catch(e) { if (!esNoExiste(e)) throw e;
-    await g(`${wb()}/worksheets/add`, { method:'POST', body: JSON.stringify({ name: nombre }) });
+    try { await g(`${wb()}/worksheets/add`, { method:'POST', body: JSON.stringify({ name: nombre }) }); }
+    catch(e2) { if (/ya existe|already exists|ItemAlreadyExists|mismo nombre/i.test(e2.message||'')) { await new Promise(r=>setTimeout(r,1500)); return await getUsed(nombre); } throw e2; }
     const col = String.fromCharCode(64 + head.length);
     await patchRange(nombre, `A1:${col}1`, [head]);
     return { address:`'${nombre}'!A1:${col}1`, values:[head] }; }
