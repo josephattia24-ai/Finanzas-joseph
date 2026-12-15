@@ -918,18 +918,36 @@ async function reportePDF(m){
     const sum = (mm,t) => { const o=new Map(); for(const r of mm[t].rows){ const k=r.cat||'Por clasificar'; o.set(k,(o.get(k)||0)+r.monto);} return [...o.entries()].sort((a,b)=>b[1]-a[1]); };
     const gA = sum(mon,'gasto'), gB = new Map(sum(prev,'gasto'));
     const res = resMes(R); const acum=(S.resumen||[]).slice(0,m+1).reduce((a,r)=>a+resMes(r),0);
+    const mesesD = [...Array(m+1).keys()].filter(i=>{ const r=S.resumen[i]; return r && (r.INGRESOS||r.PAGOS||r.GASTOS); });
+    await Promise.all(mesesD.map(i=>loadMonth(i)));
+    const porCat = (i,t) => { const o=new Map(); for(const r of S.months[i][t].rows){ const k=r.cat||'Por clasificar'; o.set(k,(o.get(k)||0)+r.monto);} return o; };
+    const deltas = (i,t) => { const a=porCat(i,t), b=porCat(i-1,t); return [...new Set([...a.keys(),...b.keys()])].map(k=>[k,(a.get(k)||0)-(b.get(k)||0)]).filter(x=>Math.abs(x[1])>=1); };
+    const lista = arr => arr.map(([k,d])=>`${esc(k)} (${d>0?'+':'−'}${fmt(Math.abs(d)).replace('−','')})`).join(', ');
+    const pct = (a,b) => b ? `${a>=b?'+':'−'}${Math.abs(Math.round((a-b)/Math.abs(b)*100))}%` : '';
+    const resMeses = mesesD.map(i=>{ const r=S.resumen[i]; const rs=resMes(r); const nom=MESES[i][0]+MESES[i].slice(1).toLowerCase();
+      let nota = 'Primer mes del año.';
+      if (i>0 && S.months[i-1]) { const p=S.resumen[i-1]||{}; const dg=deltas(i,'gasto'), di=deltas(i,'ingreso');
+        const sube=dg.filter(x=>x[1]>0).sort((a,b)=>b[1]-a[1]).slice(0,3), baja=dg.filter(x=>x[1]<0).sort((a,b)=>a[1]-b[1]).slice(0,2);
+        const ingS=di.filter(x=>x[1]>0).sort((a,b)=>b[1]-a[1]).slice(0,2), ingB=di.filter(x=>x[1]<0).sort((a,b)=>a[1]-b[1]).slice(0,2);
+        const partes=[];
+        partes.push(`Gasto ${pct(r.GASTOS,p.GASTOS)||'igual'} vs ${MES_CORTO[i-1]}${sube.length?`; se te pasó en ${lista(sube)}`:''}${baja.length?`; bajó en ${lista(baja)}`:''}.`);
+        if (ingS.length||ingB.length) partes.push(`Ingreso ${pct(r.INGRESOS,p.INGRESOS)}${ingS.length?`; subió ${lista(ingS)}`:''}${ingB.length?`; bajó ${lista(ingB)}`:''}.`);
+        if (Math.abs((r.PAGOS||0)-(p.PAGOS||0))>=1) partes.push(`Pagos ${pct(r.PAGOS,p.PAGOS)}.`);
+        nota = partes.join(' '); }
+      return `<div style="page-break-inside:avoid;border-top:1px solid #EFE9DF;padding:7px 0"><div style="display:flex;justify-content:space-between;gap:8px"><b>${nom}</b><span>Ingresos ${fmt(r.INGRESOS)} · Pagos ${fmt(r.PAGOS)} · <b style="color:${rs>=0?'#2E6B47':'#B4442C'}">Te quedó ${fmt(rs)}</b> · Gastos ${fmt(r.GASTOS)}</span></div><div style="font-size:11px;color:#555;margin-top:2px">${nota}</div></div>`; }).join('');
     const row = (l,v,b) => `<tr><td>${l}</td><td style="text-align:right${b?';font-weight:700':''}">${fmt(v)}</td></tr>`;
     const html = `<div id="rep">
      <div style="display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid #1F3C88;padding-bottom:10px;margin-bottom:18px"><div><div style="font-size:11px;letter-spacing:.1em;color:#9C7A2B;text-transform:uppercase">Reporte mensual</div><h1 style="margin:2px 0 0;font-family:Georgia,serif;font-size:28px;color:#1C2333">${MESES[m][0]+MESES[m].slice(1).toLowerCase()} ${S.year}</h1></div><div style="font-size:12px;color:#666">Joseph Attia · ${new Date().toLocaleDateString('es-MX')}</div></div>
      <div style="display:flex;gap:12px;margin-bottom:18px">
       <div style="flex:1;border:1px solid #E7DFD2;border-radius:10px;padding:12px"><div style="font-size:11px;color:#666">Te quedó (ingresos − pagos)</div><div style="font-size:24px;font-weight:700;color:${res>=0?'#2E6B47':'#B4442C'}">${fmt(res)}</div><div style="font-size:11px;color:#666">Acumulado del año: ${fmt(acum)}</div></div>
-      ${P?`<div style="flex:1;border:1px solid #E7DFD2;border-radius:10px;padding:12px"><div style="font-size:11px;color:#666">Patrimonio neto</div><div style="font-size:24px;font-weight:700;color:#1F3C88">${fmtM(P.neto)}</div><div style="font-size:11px;color:#666">Activos ${fmtM(P.total)} · Deudas ${fmtM(P.deudas)}</div></div>`:''}
      </div>
      <h2 style="font-size:14px;color:#1F3C88;margin:0 0 6px">Resumen del mes</h2>
      <table>${row('Ingresos',R.INGRESOS)}${row('Pagos y deudas',R.PAGOS)}${row('Resultado (ingresos − pagos)',res,1)}${row('Gastos',R.GASTOS)}${row('Donativos',R.DONATIVOS)}${row('Ahorro / inversión',R.AHORROS)}${row('Maaser 10%',0.1*res)}</table>
      <h2 style="font-size:14px;color:#1F3C88;margin:18px 0 6px">Gastos por categoría</h2>
      <table><tr><th style="text-align:left">Categoría</th><th style="text-align:right">${MES_CORTO[m]}</th><th style="text-align:right">${MES_CORTO[(m+11)%12]}</th><th style="text-align:right">Cambio</th></tr>
      ${gA.map(([k,v])=>{const p=gB.get(k)||0;return `<tr><td>${esc(k)}</td><td style="text-align:right">${fmt(v)}</td><td style="text-align:right;color:#666">${fmt(p)}</td><td style="text-align:right;color:#9C7A2B">${p?((v-p)/p*100>=0?'+':'')+Math.round((v-p)/p*100)+'%':'nuevo'}</td></tr>`}).join('')}</table>
+     <h2 style="font-size:14px;color:#1F3C88;margin:22px 0 6px;page-break-before:auto">Resumen de cada mes</h2>
+     ${resMeses}
      <div style="margin-top:18px;font-size:10px;color:#999">Generado desde tu Excel ${esc(S.file?S.file.name:'')}.</div></div>`;
     let box = document.getElementById('printbox'); if(!box){ box=document.createElement('div'); box.id='printbox'; document.body.appendChild(box); }
     box.innerHTML = html;
