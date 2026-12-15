@@ -1153,10 +1153,11 @@ async function vAprobar(){
 
 /* ===== Deudas (hoja "DEUDAS DETALLE" en tu Excel) ===== */
 const HOJA_DEU = 'DEUDAS DETALLE';
+const DEMO_DEU = [{row:2,nombre:'Suegra',monto:75000,moneda:'MXN',interes:0,periodo:'anual',notas:'',act:''},{row:3,nombre:'Alberto USD',monto:5740,moneda:'USD',interes:8,periodo:'anual',notas:'Pagar en marzo',act:''}];
 const DEU_HEAD = ['Nombre','Cantidad','Moneda','Interés %','Periodo interés','Notas','Actualizado'];
 const txtCel = v => { const t = String(v??''); return /^[=+\-@]/.test(t) ? "'"+t : t; };
 async function deudasLeer(){
-  if (DEMO) return ls.get('demo_deudas', [{row:2,nombre:'Suegra',monto:75000,moneda:'MXN',interes:0,periodo:'anual',notas:'',act:''},{row:3,nombre:'Alberto USD',monto:5740,moneda:'USD',interes:8,periodo:'anual',notas:'Pagar en marzo',act:''}]);
+  if (DEMO) return ls.get('demo_deudas', DEMO_DEU);
   let u;
   try { u = await getUsed(HOJA_DEU); }
   catch(e) {
@@ -1177,12 +1178,12 @@ async function deudasLeer(){
   return out;
 }
 async function deudaGuardar(d, lista){
-  if (DEMO) { const L = ls.get('demo_deudas', []); if (d.row) { const i=L.findIndex(x=>x.row===d.row); if(i>=0) L[i]=d; } else { d.row = Math.max(1,...L.map(x=>x.row))+1; L.push(d); } ls.set('demo_deudas', L); return; }
+  if (DEMO) { const L = ls.get('demo_deudas', DEMO_DEU); if (d.row) { const i=L.findIndex(x=>x.row===d.row); if(i>=0) L[i]=d; } else { d.row = Math.max(1,...L.map(x=>x.row))+1; L.push(d); } ls.set('demo_deudas', L); return; }
   if (!d.row) { const usadas = new Set(lista.map(x=>x.row)); let r=2; while (usadas.has(r)) r++; d.row = r; }
   await patchRange(HOJA_DEU, `A${d.row}:G${d.row}`, [[txtCel(d.nombre), d.monto, d.moneda, d.interes||'', d.periodo, txtCel(d.notas), hoyISO(new Date())]]);
 }
 async function deudaBorrar(d){
-  if (DEMO) { ls.set('demo_deudas', ls.get('demo_deudas', []).filter(x=>x.row!==d.row)); return; }
+  if (DEMO) { ls.set('demo_deudas', ls.get('demo_deudas', DEMO_DEU).filter(x=>x.row!==d.row)); return; }
   await patchRange(HOJA_DEU, `A${d.row}:G${d.row}`, [['','','','','','','']]);
 }
 const fmtMon = (n, mon) => mon==='USD' ? 'US' + fmt(n) : fmt(n);
@@ -1195,8 +1196,9 @@ async function vDeudas(){
   S.deudas = L;
   const tot = mon => L.filter(d=>d.moneda===mon).reduce((a,d)=>a+d.monto,0);
   const tMX = tot('MXN'), tUS = tot('USD');
+  const intMes = L.filter(d=>d.moneda==='MXN').reduce((a,d)=>a + (d.interes ? d.monto*d.interes/100/(d.periodo==='mensual'?1:12) : 0), 0);
   const intTxt = d => d.interes ? `${d.interes}% ${d.periodo==='mensual'?'mensual':'anual'}` : 'Sin interés';
-  $('#dl').innerHTML = `<div class="hero"><span class="eyebrow">Total que debes</span><span class="big num">${fmt(tMX)}</span>${tUS?`<span class="num" style="font-size:18px;font-weight:600;color:var(--gr)">+ US${fmt(tUS)}</span>`:''}<span class="small mut">${L.length} deuda${L.length===1?'':'s'} · se guardan en la hoja “${HOJA_DEU}” de tu Excel</span></div>
+  $('#dl').innerHTML = `<div class="hero"><span class="eyebrow">Total que debes</span><span class="big num">${fmt(tMX)}</span>${tUS?`<span class="num" style="font-size:18px;font-weight:600;color:var(--gr)">+ US${fmt(tUS)}</span>`:''}${intMes?`<span class="small">Te cuestan ≈ <b class="gd num">${fmt(intMes)}</b> al mes en intereses</span>`:''}<span class="small mut">${L.length} deuda${L.length===1?'':'s'} · se guardan en la hoja “${HOJA_DEU}” de tu Excel</span></div>
     <button class="btn" id="nd">+ Agregar deuda</button>
     ${L.slice().sort((a,b)=>(b.moneda==='MXN'?b.monto:b.monto*18)-(a.moneda==='MXN'?a.monto:a.monto*18)).map(d=>`<button class="card" data-d="${d.row}" style="display:flex;flex-direction:column;gap:6px;text-align:left;width:100%;cursor:pointer">
       <div class="row" style="width:100%"><b style="font-size:16px">${esc(d.nombre)}</b><b class="num" style="font-size:17px">${fmtMon(d.monto,d.moneda)}</b></div>
@@ -1211,6 +1213,7 @@ function editarDeuda(d){
   const close=()=>sh.remove(); sh.onclick=e=>{ if(e.target===sh) close(); };
   sh.innerHTML = `<div class="panel" role="dialog" aria-label="Deuda">
     <div class="row"><button class="chip" data-x aria-label="Cerrar" style="width:44px;height:44px;padding:0;display:flex;align-items:center;justify-content:center">${ic('x',20,2)}</button><h2 style="font-size:17px">${d.row?'Editar deuda':'Nueva deuda'}</h2><span style="width:44px"></span></div>
+    ${d.row?`<div class="card" style="display:flex;flex-direction:column;gap:8px;background:var(--gdd);border-color:#E6D3A3"><b class="small">¿Pagaste algo?</b><div style="display:flex;gap:8px"><input class="in" id="dab" inputmode="decimal" placeholder="Cantidad que pagaste" style="flex:1"><button class="btn sm" id="dabb" style="width:auto;padding:0 16px">Abonar</button></div><span class="small mut">Se resta de la deuda y queda anotado en las notas con la fecha.</span></div>`:''}
     <label class="f">¿A quién le debes?<input class="in" id="dn" value="${esc(d.nombre)}" autocomplete="off"></label>
     <div class="grid2"><label class="f">Cantidad<input class="in" id="dm" inputmode="decimal" value="${d.monto||''}"></label>
      <label class="f">Moneda<select class="in" id="dc"><option ${d.moneda==='MXN'?'selected':''}>MXN</option><option ${d.moneda==='USD'?'selected':''}>USD</option></select></label></div>
@@ -1229,6 +1232,16 @@ function editarDeuda(d){
     Object.assign(d, { nombre:n, monto:m, moneda:$('#dc',sh).value, interes:num($('#di',sh).value.replace(/,/g,'')), periodo:$('#dp',sh).value, notas:$('#dno',sh).value.trim() });
     const b=$('#dok',sh); b.disabled=true; b.textContent='Guardando…';
     try { await deudaGuardar(d, S.deudas||[]); close(); toast('✓ Guardado'); vDeudas(); } catch(e) { b.disabled=false; b.textContent='Guardar en mi Excel'; $('#dmsg',sh).innerHTML=`<div class="warn" style="color:var(--err)">${esc(e.message)}</div>`; }
+  };
+  const ab=$('#dabb',sh); if(ab) ab.onclick=async()=>{
+    const a=num($('#dab',sh).value.replace(/,/g,'')); if(!(a>0)) return $('#dmsg',sh).innerHTML='<div class="warn">Escribe cuánto pagaste.</div>';
+    if (a > d.monto && !confirm(`Pagaste más de lo que debías (${fmtMon(d.monto,d.moneda)}). ¿La dejo en cero?`)) return;
+    const queda = Math.max(0, +(d.monto - a).toFixed(2));
+    const linea = `${new Date().toLocaleDateString('es-MX',{day:'numeric',month:'short',year:'numeric'})}: abonaste ${fmtMon(a,d.moneda)}, quedan ${fmtMon(queda,d.moneda)}`;
+    const nd = { ...d, monto:queda, notas: linea + (d.notas ? '\n' + d.notas : '') };
+    ab.disabled=true; ab.textContent='…';
+    try { await deudaGuardar(nd, S.deudas||[]); close(); toast(queda ? `✓ Abono registrado. Quedan ${fmtMon(queda,d.moneda)}` : '✓ ¡Deuda liquidada!'); vDeudas(); }
+    catch(e){ ab.disabled=false; ab.textContent='Abonar'; $('#dmsg',sh).innerHTML=`<div class="warn" style="color:var(--err)">${esc(e.message)}</div>`; }
   };
   const db=$('#ddel',sh); if(db) db.onclick=async()=>{ if(!confirm(`¿Borrar la deuda con ${d.nombre}? Se borra ese renglón de la hoja “${HOJA_DEU}”.`)) return; try { await deudaBorrar(d); close(); toast('Deuda borrada'); vDeudas(); } catch(e) { toast(e.message,true); } };
 }
