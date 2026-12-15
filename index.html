@@ -1167,7 +1167,7 @@ async function deudasLeer(){
       for (const r of v) { const n = String(r[0]||'').trim(); const mx = num(r[1]), us = num(r[2]); if (!n || (!mx && !us)) continue; sem.push([n, us && !mx ? us : mx, us && !mx ? 'USD' : 'MXN', '', 'anual', '', hoyISO(new Date())]); } } catch(_) {}
     await patchRange(HOJA_DEU, 'A1:G1', [DEU_HEAD]);
     if (sem.length) await patchRange(HOJA_DEU, `A2:G${sem.length+1}`, sem.map(r=>r.map((c,i)=>i===1||i===3?c:txtCel(c))));
-    u = await getUsed(HOJA_DEU);
+    u = { address:`'${HOJA_DEU}'!A1:G${sem.length+1}`, values:[DEU_HEAD, ...sem] };
   }
   const out = []; const vals = u.values || [];
   const m = /!?[A-Z]+(\d+):/.exec(u.address||''); const r0 = m ? +m[1] : 1;
