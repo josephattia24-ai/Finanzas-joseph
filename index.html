@@ -818,14 +818,16 @@ function vHome(){
      <div class="tile"><span class="l">Ahorro / inversión</span><span class="v num">${H(R.AHORROS)}</span></div>
     </div>
     <div class="card row small"><span class="mut">Maaser 10% <b style="color:var(--tx)" class="num">${H(maaser)}</b></span><span class="mut">Donado <b class="gd num">${H(R.DONATIVOS)}</b></span></div>
-    <button class="card row" id="godeu" style="width:100%;cursor:pointer;text-align:left"><span><b>Deudas</b><br><span class="small mut">A quién le debes, cuánto, interés y notas</span></span><span class="gd" style="font-weight:700">Ver ›</span></button>
+    <button class="card row" id="godeu" style="width:100%;cursor:pointer;text-align:left"><span><b>Deudas y sobres</b><br><span class="small mut">A quién le debes y el dinero de tu caja fuerte</span></span><span class="gd" style="font-weight:700">Ver ›</span></button>
     <div style="display:flex;gap:8px"><select class="in" id="pdfm" style="height:40px;font-size:14px;width:auto;flex:1">${MESES.map((x,i)=>`<option value="${i}" ${i===(m>0&&!(R.INGRESOS||R.PAGOS)?m-1:m)?'selected':''}>${x[0]+x.slice(1).toLowerCase()}</option>`).join('')}</select><button class="btn sm ghost" id="pdf" style="flex:1.4">Reporte en PDF</button></div>
     <div class="small mut">Los totales del mes vienen de tu hoja RESUMEN y se actualizan cuando Excel recalcula.</div></div>` : ''}
   </div><div class="col"><div class="sec"><h2>Últimos movimientos</h2><div class="list card" style="padding:4px 14px">${recientes.length?recientes.map(itemHTML).join(''):'<div class="it mut">Aún no hay movimientos este mes.</div>'}</div></div>
   </div></div>`);
   const va=$('#verA'); if(va) va.onclick=e=>{e.preventDefault();S.view='analisis';render();};
   const gd=$('#godeu'); if(gd) gd.onclick=()=>{ S.view='deudas'; render(); scrollTo(0,0); };
-  appCfg().then(async()=>{ if (Date.now()-(S.ultSyncDeu||0) > 60000) { S.ultSyncDeu=Date.now(); const n = await aplicarCambiosDeudas().catch(()=>0); if (n) toast(`Tu asistente actualizó ${n} deuda${n>1?'s':''}`); if (asistRef()) deudasLeer().then(L=>{ S.deudas=L; return espejoDeudas(L); }).catch(()=>{}); } }).catch(()=>{});
+  appCfg().then(async()=>{ if (Date.now()-(S.ultSyncDeu||0) > 60000) { S.ultSyncDeu=Date.now(); const n = await aplicarCambiosDeudas().catch(()=>0); if (n) toast(`Tu asistente actualizó ${n} deuda${n>1?'s':''}`); if (asistRef()) deudasLeer().then(L=>{ S.deudas=L; return espejoDeudas(L); }).catch(()=>{});
+    const ns = await aplicarCambiosSobres().catch(()=>0); if (ns) toast(`Tu asistente movió ${ns} cosa${ns>1?'s':''} en los sobres`);
+    if (asistRef()) sobresConMovs().then(L=>{ S.sobres=L; return espejoSobres(L); }).catch(()=>{}); } }).catch(()=>{});
   appCfg().then(async()=>{ const n = await aplicarCapturas().catch(()=>0); if (n) { toast(`✓ Tu asistente registró ${n} movimiento${n>1?'s':''} en tu Excel`); if (S.view==='home' && !document.querySelector('.sheet')) { render(); return null; } } return capPendientes(); }).then(p=>{ if(!p||!p.length||S.view!=='home') return; const col=$('.cols .col'); if(!col||$('#capav')) return;
     col.insertAdjacentHTML('afterbegin', `<button class="card row" id="capav" style="width:100%;margin-bottom:12px;border-color:var(--gd);background:var(--gdd);cursor:pointer;text-align:left"><span><b>${p.length} movimiento${p.length>1?'s':''} de tu asistente por revisar</b><br><span class="small mut">Parecen duplicados o tuvieron un problema</span></span><span class="gd" style="font-weight:700">Ver</span></button>`);
     $('#capav').onclick=()=>{ S.view='aprobar'; render(); }; }).catch(()=>{});
@@ -1087,8 +1089,9 @@ async function vAsistente(){
     const cuentas = cap.data.cuentas && cap.data.cuentas.length ? cap.data.cuentas : ['Efectivo'];
     if (!st.cuenta || !cuentas.includes(st.cuenta)) st.cuenta = cuentas.find(c=>/efectivo/i.test(c)) || cuentas[0];
     const mios = cap.data.items.filter(x=>!S.me || !x.por || norm(x.por)===norm(S.me.mail||S.me.userPrincipalName||'')).slice().reverse().slice(0,40);
-    const tabs = `<div class="seg" id="atab"><button data-tab="cap" class="${(st.tab||'cap')==='cap'?'on':''}">Capturar</button><button data-tab="deu" class="${st.tab==='deu'?'on':''}">Deudas</button></div>`;
+    const tabs = `<div class="seg" id="atab"><button data-tab="cap" class="${(st.tab||'cap')==='cap'?'on':''}">Capturar</button><button data-tab="deu" class="${st.tab==='deu'?'on':''}">Deudas</button><button data-tab="sob" class="${st.tab==='sob'?'on':''}">Sobres</button></div>`;
     if (st.tab === 'deu') return pintarDeudasAsist(tabs);
+    if (st.tab === 'sob') return pintarSobresAsist(tabs);
     $('#app').innerHTML = `<header class="top"><div><div class="eyebrow">Captura</div><h1>Registrar movimiento</h1></div><button class="chip" id="ref" aria-label="Actualizar" style="width:44px;height:44px;padding:0;display:flex;align-items:center;justify-content:center">${ic('refresh',18)}</button></header>
     <div class="pad narrow" style="display:flex;flex-direction:column;gap:14px">${tabs}
      <div class="seg">${TIPOS.map(t=>`<button data-t="${t.k}" class="${st.tipo===t.k?'on':''}">${t.l}</button>`).join('')}</div>
@@ -1123,6 +1126,19 @@ async function vAsistente(){
       catch(e){ ok.disabled=false; ok.textContent='Enviar'; msg.innerHTML=`<div class="warn" style="color:var(--err)">${esc(e.message)}</div>`; }
     };
   };
+  function pintarSobresAsist(tabs){
+    const L = (cap.data.sobres||[]).map(x=>({ ...x }));
+    $('#app').innerHTML = `<header class="top"><div><div class="eyebrow">Caja fuerte</div><h1>Sobres</h1></div><button class="chip" id="ref" aria-label="Actualizar" style="width:44px;height:44px;padding:0;display:flex;align-items:center;justify-content:center">${ic('refresh',18)}</button></header>
+    <div class="pad narrow" style="display:flex;flex-direction:column;gap:10px">${tabs}
+     ${cap.data.sobres ? htmlSobres(L, true) : '<div class="card mut">Joseph todavía no ha abierto su app para activar los sobres. En cuanto la abra, aparecen aquí.</div>'}
+     ${(cap.data.sobreCambios||[]).length?`<div class="small mut" style="text-align:center">${cap.data.sobreCambios.length} cambio${cap.data.sobreCambios.length>1?'s':''} esperando a que Joseph abra su app para pasarlos a su Excel.</div>`:''}
+    </div>`;
+    $('#atab').querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{ st.tab=b.dataset.tab; pintar(); scrollTo(0,0); });
+    $('#ref').onclick=cargar;
+    const ops = opsSobAsist(ref, ()=>cap.data, d=>{ cap.data=d; }, ()=>pintar());
+    const ns=$('#ns'); if(ns) ns.onclick=()=>editarSobre({ nombre:'', hay:0, debe:0, notas:'' }, ops);
+    $('#app').querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{ const x = L.find(y=>(y.row?'r'+y.row:'t'+y.tmp)===b.dataset.s); if (x) editarSobre({ ...x }, ops); });
+  }
   function pintarDeudasAsist(tabs){
     const L = (cap.data.deudas||[]).map(d=>({ ...d }));
     $('#app').innerHTML = `<header class="top"><div><div class="eyebrow">Deudas de Joseph</div><h1>Deudas</h1></div><button class="chip" id="ref" aria-label="Actualizar" style="width:44px;height:44px;padding:0;display:flex;align-items:center;justify-content:center">${ic('refresh',18)}</button></header>
@@ -1291,9 +1307,20 @@ function htmlDeudas(L, asist){
     </button>`).join('') || '<div class="card mut">No hay deudas registradas.</div>'}`;
 }
 async function vDeudas(){
-  shell(`<header class="top"><div><div class="eyebrow">A quién le debo</div><h1>Deudas</h1></div><button class="chip" id="bk">Volver</button></header>
+  const tab = S.deuTab || 'deu';
+  shell(`<header class="top"><div><div class="eyebrow">${tab==='sob'?'Caja fuerte':'A quién le debo'}</div><h1>${tab==='sob'?'Sobres':'Deudas'}</h1></div><button class="chip" id="bk">Volver</button></header>
+  <div class="pad narrow" style="margin-bottom:10px"><div class="seg" id="dtab"><button data-tab="deu" class="${tab==='deu'?'on':''}">Deudas</button><button data-tab="sob" class="${tab==='sob'?'on':''}">Sobres</button></div></div>
   <div class="pad narrow" id="dl" style="display:flex;flex-direction:column;gap:10px"><div class="spin"></div></div>`);
   $('#bk').onclick=()=>{ S.view='home'; render(); };
+  $('#dtab').querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{ S.deuTab=b.dataset.tab; vDeudas(); scrollTo(0,0); });
+  if (tab === 'sob') {
+    let L; try { const n = await aplicarCambiosSobres(); if (n) toast(`Se aplicaron ${n} cambio${n>1?'s':''} de tu asistente`); L = await sobresConMovs(); } catch(e) { $('#dl').innerHTML = `<div class="warn" style="color:var(--err)">${esc(e.message)}</div>`; return; }
+    S.sobres = L; espejoSobres(L).catch(()=>{});
+    $('#dl').innerHTML = htmlSobres(L, false);
+    $('#ns').onclick=()=>editarSobre({ nombre:'', hay:0, debe:0, notas:'' }, OPS_SOB_EXCEL);
+    $('#dl').querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{ const x = L.find(y=>'r'+y.row===b.dataset.s); if (x) editarSobre({ ...x }, OPS_SOB_EXCEL); });
+    return;
+  }
   let L;
   try { const n = await aplicarCambiosDeudas(); if (n) toast(`Se aplicaron ${n} cambio${n>1?'s':''} de tu asistente`); L = await deudasLeer(); } catch(e) { $('#dl').innerHTML = `<div class="warn" style="color:var(--err)">${esc(e.message)}</div>`; return; }
   S.deudas = L; espejoDeudas(L).catch(()=>{});
@@ -1338,6 +1365,159 @@ function editarDeuda(d, ops = OPS_EXCEL){
     catch(e){ ab.disabled=false; ab.textContent='Abonar'; $('#dmsg',sh).innerHTML=`<div class="warn" style="color:var(--err)">${esc(e.message)}</div>`; }
   };
   const db=$('#ddel',sh); if(db) db.onclick=async()=>{ if(!confirm(`¿Borrar la deuda con ${d.nombre}? `)) return; try { await ops.borrar(d); close(); toast('Deuda borrada'); ops.despues(); } catch(e) { toast(e.message,true); } };
+}
+
+
+/* ===== Sobres (hojas "SOBRES" y "SOBRES MOVIMIENTOS" en tu Excel) ===== */
+const HOJA_SOB = 'SOBRES', HOJA_SMV = 'SOBRES MOVIMIENTOS';
+const SOB_HEAD = ['Sobre','Hay','Debe haber','Notas','Actualizado'];
+const SMV_HEAD = ['Fecha','Sobre','Tipo','Monto','Nota','Por','Quedó'];
+const esNoExiste = e => /not ?(be )?found|itemNotFound|404|doesn.?t exist|no existe/i.test(e.message||'');
+async function hojaAsegurar(nombre, head){
+  try { return await getUsed(nombre); }
+  catch(e) { if (!esNoExiste(e)) throw e;
+    await g(`${wb()}/worksheets/add`, { method:'POST', body: JSON.stringify({ name: nombre }) });
+    const col = String.fromCharCode(64 + head.length);
+    await patchRange(nombre, `A1:${col}1`, [head]);
+    return { address:`'${nombre}'!A1:${col}1`, values:[head] }; }
+}
+const r0De = u => { const m = /!?[A-Z]+(\d+):/.exec(u.address||''); return m ? +m[1] : 1; };
+async function sobresLeer(){
+  if (DEMO) return ls.get('demo_sobres', []);
+  const u = await hojaAsegurar(HOJA_SOB, SOB_HEAD); const r0 = r0De(u); const out = [];
+  (u.values||[]).forEach((r,i)=>{ const fila = r0+i; if (fila===1) return; const n = String(r[0]??'').trim(); if (!n) return;
+    out.push({ row:fila, nombre:n, hay:num(r[1]), debe:num(r[2]), notas:String(r[3]??'') }); });
+  return out;
+}
+async function sobreGuardar(x, lista){
+  if (DEMO) { const L = ls.get('demo_sobres', []); if (x.row) { const i=L.findIndex(y=>y.row===x.row); if(i>=0) L[i]={...x}; else L.push({...x}); } else { x.row = Math.max(1,...L.map(y=>y.row))+1; L.push({...x}); } ls.set('demo_sobres', L); return; }
+  if (!x.row) { const usadas = new Set(lista.map(y=>y.row)); let r=2; while (usadas.has(r)) r++; x.row = r; }
+  await patchRange(HOJA_SOB, `A${x.row}:E${x.row}`, [[txtCel(x.nombre), x.hay, x.debe||'', txtCel(x.notas||''), hoyISO(new Date())]]);
+}
+async function sobreBorrar(x){
+  if (DEMO) { ls.set('demo_sobres', ls.get('demo_sobres', []).filter(y=>y.row!==x.row)); return; }
+  await patchRange(HOJA_SOB, `A${x.row}:E${x.row}`, [['','','','','']]);
+}
+async function smvLeer(){
+  if (DEMO) return ls.get('demo_smv', []).map((m,i)=>({ ...m, row:i+2, fecha:new Date(m.fecha) }));
+  const u = await hojaAsegurar(HOJA_SMV, SMV_HEAD); const r0 = r0De(u); const out = [];
+  (u.values||[]).forEach((r,i)=>{ const fila = r0+i; if (fila===1) return; if (!String(r[1]??'').trim()) return;
+    out.push({ row:fila, fecha: typeof r[0]==='number' ? fromSerial(r[0]) : pFecha(r[0]), sobre:String(r[1]).trim(), tipo:String(r[2]||''), monto:num(r[3]), nota:String(r[4]??''), por:String(r[5]??''), queda:num(r[6]) }); });
+  S.smvNext = Math.max(S.smvNext||0, r0 + (u.values||[]).length);
+  return out;
+}
+async function smvAgregar(m){
+  if (DEMO) { const L = ls.get('demo_smv', []); L.push({ ...m, fecha:m.fecha.toISOString() }); ls.set('demo_smv', L); return; }
+  if (!S.smvNext) await smvLeer();
+  const r = S.smvNext++; await patchRange(HOJA_SMV, `A${r}:G${r}`, [[toSerial(m.fecha), txtCel(m.sobre), m.tipo, m.monto, txtCel(m.nota||''), m.por||'Joseph', m.queda]]);
+}
+const leDeben = x => (x.debe||0) - (x.hay||0);
+function htmlSobres(L, asist){
+  const total = L.reduce((a,x)=>a+x.hay,0), deben = L.reduce((a,x)=>a+Math.max(0,leDeben(x)),0);
+  const key = x => x.row ? 'r'+x.row : 't'+x.tmp;
+  return `<div class="hero"><span class="eyebrow">Total en sobres</span><span class="big num">${fmt(total)}</span>
+     ${deben?`<span class="small">Se le debe a los sobres <b class="num" style="color:var(--err)">${fmt(deben)}</b></span>`:'<span class="small" style="color:#2E6B47">Todos los sobres están completos</span>'}
+     <span class="small mut">${L.length} sobre${L.length===1?'':'s'}${asist?'':` · se guardan en la hoja “${HOJA_SOB}” de tu Excel`}</span></div>
+    <button class="btn" id="ns">+ Agregar sobre</button>
+    ${L.slice().sort((a,b)=>b.hay-a.hay).map(x=>{ const f = leDeben(x); return `<button class="card" data-s="${key(x)}" style="display:flex;flex-direction:column;gap:6px;text-align:left;width:100%;cursor:pointer">
+      <div class="row" style="width:100%"><b style="font-size:16px">${esc(x.nombre)}</b><b class="num" style="font-size:18px">${fmt(x.hay)}</b></div>
+      ${x.debe?`<div class="row small" style="width:100%"><span class="mut">Debe haber ${fmt(x.debe)}</span>${f>0?`<b style="color:var(--err)">Le deben ${fmt(f)}</b>`:f<0?`<b style="color:#2E6B47">Sobran ${fmt(-f)}</b>`:'<b style="color:#2E6B47">Completo ✓</b>'}</div>
+      <div class="track"><i style="width:${Math.min(100, x.debe? x.hay/x.debe*100 : 100)}%;background:${f>0?'var(--gd)':'#4E9A6B'}"></i></div>`:''}
+      ${(x.movs||[]).slice(0,2).map(m=>`<div class="small mut">${fechaTxt(new Date(m.fecha))} · ${m.tipo==='Salida'?'−':m.tipo==='Entrada'?'+':'='}${fmt(m.monto)}${m.nota?' · '+esc(m.nota):''}</div>`).join('')}
+    </button>`; }).join('') || '<div class="card mut">Aún no hay sobres. Agrega el primero.</div>'}`;
+}
+function editarSobre(x, ops){
+  const sh=document.createElement('div'); sh.className='sheet'; document.body.appendChild(sh);
+  const close=()=>sh.remove(); sh.onclick=e=>{ if(e.target===sh) close(); };
+  const nuevo = !x.row && !x.tmp;
+  sh.innerHTML = `<div class="panel" role="dialog" aria-label="Sobre">
+    <div class="row"><button class="chip" data-x aria-label="Cerrar" style="width:44px;height:44px;padding:0;display:flex;align-items:center;justify-content:center">${ic('x',20,2)}</button><h2 style="font-size:17px">${nuevo?'Nuevo sobre':esc(x.nombre)}</h2><span style="width:44px"></span></div>
+    ${nuevo?'':`<div class="hero" style="padding:14px"><span class="eyebrow">Hay en el sobre</span><span class="big num" style="font-size:30px">${fmt(x.hay)}</span>${x.debe?`<span class="small">${leDeben(x)>0?`Le deben <b style="color:var(--err)">${fmt(leDeben(x))}</b>`:leDeben(x)<0?`Sobran <b style="color:#2E6B47">${fmt(-leDeben(x))}</b>`:'<b style="color:#2E6B47">Completo ✓</b>'} · debe haber ${fmt(x.debe)}</span>`:''}</div>
+    <div class="card" style="display:flex;flex-direction:column;gap:8px;background:var(--gdd);border-color:#E6D3A3"><b class="small">Meter o sacar dinero</b>
+      <input class="in" id="sm" inputmode="decimal" placeholder="Cantidad">
+      <input class="in" id="sn" placeholder="¿Para qué o de dónde? (ej. se pasó al sobre de Alberto)" autocomplete="off">
+      <div class="grid2"><button class="btn sm ghost" id="ssac" style="border-color:var(--err);color:var(--err)">− Sacar</button><button class="btn sm" id="smet">+ Meter</button></div></div>`}
+    <label class="f">Nombre del sobre<input class="in" id="snm" value="${esc(x.nombre)}" autocomplete="off"></label>
+    <div class="grid2"><label class="f">${nuevo?'Cuánto hay':'Hay (corregir a mano)'}<input class="in" id="shy" inputmode="decimal" value="${nuevo?'':x.hay}"></label>
+     <label class="f">Cuánto debe haber<input class="in" id="sdb" inputmode="decimal" value="${x.debe||''}" placeholder="Opcional"></label></div>
+    <label class="f">Notas<textarea class="in" id="sno" rows="2" style="height:auto;padding:10px">${esc(x.notas||'')}</textarea></label>
+    <div id="smsg"></div>
+    <button class="btn" id="sok">${nuevo?'Crear sobre':'Guardar cambios'}</button>
+    ${nuevo?'':'<button class="btn sm ghost" id="sdel" style="border-color:#E2C3BA;color:var(--err)">Borrar sobre</button>'}
+    ${(x.movs||[]).length?`<div class="sec"><h2>Movimientos</h2><div class="list card" style="padding:4px 14px">${x.movs.slice(0,30).map(m=>`<div class="it"><div style="min-width:0"><div class="t" style="white-space:normal">${esc(m.nota||m.tipo)}</div><div class="s">${fechaTxt(new Date(m.fecha))} · ${esc(m.tipo)}${m.por?' · '+esc(m.por):''}</div></div><div class="num" style="text-align:right;white-space:nowrap;color:${m.tipo==='Salida'?'var(--err)':m.tipo==='Entrada'?'#2E6B47':'var(--tx)'}">${m.tipo==='Salida'?'−':m.tipo==='Entrada'?'+':'='}${fmt(m.monto)}<div class="s">quedó ${fmt(m.queda)}</div></div></div>`).join('')}</div></div>`:''}
+  </div>`;
+  sh.querySelector('[data-x]').onclick=close;
+  const msg = h => $('#smsg',sh).innerHTML = h;
+  const mover = async (signo, b) => {
+    const m = num($('#sm',sh).value.replace(/,/g,'')); const nota = $('#sn',sh).value.trim();
+    if (!(m>0)) return msg('<div class="warn">Escribe la cantidad.</div>');
+    if (signo<0 && m > x.hay && !confirm(`El sobre solo tiene ${fmt(x.hay)}. ¿Sacar ${fmt(m)} de todos modos?`)) return;
+    b.disabled=true; try { await ops.mover(x, signo*m, nota); close(); toast(signo>0?`✓ Metiste ${fmt(m)} a ${x.nombre}`:`✓ Sacaste ${fmt(m)} de ${x.nombre}`); ops.despues(); } catch(e) { b.disabled=false; msg(`<div class="warn" style="color:var(--err)">${esc(e.message)}</div>`); }
+  };
+  const bm=$('#smet',sh); if(bm) bm.onclick=()=>mover(1,bm);
+  const bs=$('#ssac',sh); if(bs) bs.onclick=()=>mover(-1,bs);
+  $('#sok',sh).onclick=async()=>{
+    const n=$('#snm',sh).value.trim(); if(!n) return msg('<div class="warn">Escribe el nombre del sobre.</div>');
+    const hay = num($('#shy',sh).value.replace(/,/g,'')), debe = num($('#sdb',sh).value.replace(/,/g,''));
+    const nx = { ...x, nombre:n, hay, debe, notas:$('#sno',sh).value.trim() };
+    const b=$('#sok',sh); b.disabled=true;
+    try { await ops.guardar(nx, x); close(); toast('✓ Guardado'); ops.despues(); } catch(e) { b.disabled=false; msg(`<div class="warn" style="color:var(--err)">${esc(e.message)}</div>`); }
+  };
+  const bd=$('#sdel',sh); if(bd) bd.onclick=async()=>{ if(!confirm(`¿Borrar el sobre de ${x.nombre}?`)) return; try { await ops.borrar(x); close(); toast('Sobre borrado'); ops.despues(); } catch(e) { toast(e.message,true); } };
+}
+const OPS_SOB_EXCEL = {
+  despues: () => { S.deuTab='sob'; vDeudas(); },
+  mover: async (x, delta, nota) => { const L = await sobresLeer(); const cur = L.find(y=>y.row===x.row) || x; const nx = { ...cur, hay: +(cur.hay + delta).toFixed(2) };
+    await sobreGuardar(nx, L); await smvAgregar({ fecha:new Date(), sobre:nx.nombre, tipo: delta>0?'Entrada':'Salida', monto:Math.abs(delta), nota, por:'Joseph', queda:nx.hay }); },
+  guardar: async (nx, antes) => { const L = await sobresLeer(); await sobreGuardar(nx, L);
+    if (!antes.row) { if (nx.hay) await smvAgregar({ fecha:new Date(), sobre:nx.nombre, tipo:'Entrada', monto:nx.hay, nota:'Sobre nuevo', por:'Joseph', queda:nx.hay }); }
+    else if (Math.abs(nx.hay - antes.hay) >= 0.01) await smvAgregar({ fecha:new Date(), sobre:nx.nombre, tipo:'Ajuste', monto:nx.hay, nota:`Corregido a mano (antes ${fmt(antes.hay)})`, por:'Joseph', queda:nx.hay }); },
+  borrar: x => sobreBorrar(x),
+};
+async function sobresConMovs(){
+  const [L, M] = await Promise.all([sobresLeer(), smvLeer()]);
+  for (const x of L) x.movs = M.filter(m=>norm(m.sobre)===norm(x.nombre)).sort((a,b)=>(b.fecha||0)-(a.fecha||0)||b.row-a.row).slice(0,30).map(m=>({ ...m, fecha:(m.fecha instanceof Date ? m.fecha : new Date(m.fecha)).toISOString() }));
+  return L;
+}
+const espejoSob = L => L.map(x=>({ row:x.row||null, tmp:x.tmp||null, nombre:x.nombre, hay:x.hay, debe:x.debe, notas:x.notas, movs:(x.movs||[]).slice(0,10) }));
+async function espejoSobres(L){
+  const ref = asistRef(); if (!ref || ls.get('asist')) return;
+  const nuevo = JSON.stringify(espejoSob(L)); if (S.ultEspejoSob === nuevo) return;
+  const { data } = await capLeer(ref); if ((data.sobreCambios||[]).length) return;
+  if (JSON.stringify(data.sobres||null) !== nuevo) await capGuardar(ref, D => { D.sobres = JSON.parse(nuevo); });
+  S.ultEspejoSob = nuevo;
+}
+async function aplicarCambiosSobres(){
+  const ref = asistRef(); if (!ref || ls.get('asist')) return 0;
+  let cap; try { cap = await capLeer(ref); } catch(e) { return 0; }
+  const pend = cap.data.sobreCambios || []; if (!pend.length) return 0;
+  let L = await sobresLeer(); await smvLeer(); const tmpRow = {}; const hechos = [];
+  for (const c of pend) {
+    const row = c.row || tmpRow[c.tmp] || null; const cur = row ? L.find(y=>y.row===row) : null;
+    const quien = 'Asistente'; const f = c.fecha ? new Date(c.fecha) : new Date();
+    if (c.tipo === 'borrar') { if (cur) { await sobreBorrar(cur); L = L.filter(y=>y.row!==row); } }
+    else if (c.tipo === 'mov') { if (cur) { cur.hay = +(cur.hay + c.delta).toFixed(2); await sobreGuardar(cur, L); await smvAgregar({ fecha:f, sobre:cur.nombre, tipo:c.delta>0?'Entrada':'Salida', monto:Math.abs(c.delta), nota:c.nota||'', por:quien, queda:cur.hay }); } }
+    else { const nx = { ...(cur||{}), ...c.data, row }; delete nx.tmp; delete nx.movs; await sobreGuardar(nx, L); if (!row && c.tmp) tmpRow[c.tmp] = nx.row;
+      if (!cur) { L.push(nx); if (nx.hay) await smvAgregar({ fecha:f, sobre:nx.nombre, tipo:'Entrada', monto:nx.hay, nota:'Sobre nuevo', por:quien, queda:nx.hay }); }
+      else { if (Math.abs(nx.hay-cur.hay)>=0.01) await smvAgregar({ fecha:f, sobre:nx.nombre, tipo:'Ajuste', monto:nx.hay, nota:`Corregido a mano (antes ${fmt(cur.hay)})`, por:quien, queda:nx.hay }); Object.assign(cur, nx); } }
+    hechos.push(c.id);
+  }
+  const L2 = await sobresConMovs().catch(()=>L);
+  await capGuardar(ref, D => { D.sobreCambios = (D.sobreCambios||[]).filter(c=>!hechos.includes(c.id)); if (!D.sobreCambios.length) D.sobres = espejoSob(L2); });
+  S.ultEspejoSob = null; return hechos.length;
+}
+function opsSobAsist(ref, getCap, setCap, despues){
+  const push = (c, local) => capGuardar(ref, D => { D.sobreCambios = D.sobreCambios||[]; D.sobres = D.sobres||[]; D.sobreCambios.push({ id:rnd(9), por:S.me?(S.me.mail||''):'', fecha:new Date().toISOString(), ...c }); local(D); }).then(d=>{ setCap(d); return d; });
+  const idx = (D, x) => D.sobres.findIndex(y=>(x.row && y.row===x.row) || (x.tmp && y.tmp===x.tmp));
+  return { despues,
+    mover: (x, delta, nota) => push({ tipo:'mov', row:x.row||null, tmp:x.tmp||null, delta, nota }, D => { const i = idx(D,x); if (i>=0) { const y = D.sobres[i]; y.hay = +(y.hay + delta).toFixed(2); y.movs = [{ fecha:new Date().toISOString(), tipo:delta>0?'Entrada':'Salida', monto:Math.abs(delta), nota, por:'Asistente', queda:y.hay }, ...(y.movs||[])].slice(0,10); } })
+      .then(d=>avisar(d.aviso, `Tu asistente ${delta>0?'metió':'sacó'} dinero ${delta>0?'al':'del'} sobre de ${x.nombre}`)),
+    guardar: (nx, antes) => { if (!nx.row && !nx.tmp) nx.tmp = rnd(8);
+      return push({ tipo:'set', row:nx.row||null, tmp:nx.tmp||null, data:{ nombre:nx.nombre, hay:nx.hay, debe:nx.debe, notas:nx.notas } }, D => { const i = idx(D,nx); const m = { ...espejoSob([nx])[0], movs:(antes.movs||[]) }; if (i>=0) D.sobres[i] = m; else D.sobres.push(m); })
+        .then(d=>avisar(d.aviso, antes.row||antes.tmp ? `Tu asistente editó el sobre de ${nx.nombre}` : `Tu asistente creó el sobre de ${nx.nombre}`)); },
+    borrar: x => push({ tipo:'borrar', row:x.row||null, tmp:x.tmp||null }, D => { D.sobres = D.sobres.filter(y=>!((x.row && y.row===x.row) || (x.tmp && y.tmp===x.tmp))); })
+      .then(d=>avisar(d.aviso, `Tu asistente borró el sobre de ${x.nombre}`)),
+  };
 }
 
 /* ===== Captura rápida ===== */
@@ -1534,7 +1714,9 @@ async function refrescarSilencioso(){
   if (!['home','movs','analisis','deudas'].includes(S.view)) return;
   REFRESCANDO = true;
   try { const n = await aplicarCapturas().catch(()=>0); if (n) toast(`✓ Tu asistente registró ${n} movimiento${n>1?'s':''} en tu Excel`);
-    const nd = await aplicarCambiosDeudas().catch(()=>0); if (nd) { toast(`Tu asistente actualizó ${nd} deuda${nd>1?'s':''}`); deudasLeer().then(L=>{ S.deudas=L; }).catch(()=>{}); }
+    const nd0 = await aplicarCambiosDeudas().catch(()=>0); if (nd0) { toast(`Tu asistente actualizó ${nd0} deuda${nd0>1?'s':''}`); deudasLeer().then(L=>{ S.deudas=L; }).catch(()=>{}); }
+    const ns0 = await aplicarCambiosSobres().catch(()=>0); if (ns0) toast(`Tu asistente movió ${ns0} cosa${ns0>1?'s':''} en los sobres`);
+    const nd = nd0 + ns0;
     const antes = huella(); const vistos = Object.keys(S.months).map(Number); S.months = {}; await loadAll(); await Promise.all(vistos.map(i=>loadMonth(i).catch(()=>{})));
     if ((huella() !== antes || nd) && !document.querySelector('.sheet')) { const y = scrollY; render(); scrollTo(0, y); } } catch(e) {}
   REFRESCANDO = false;
