@@ -1038,9 +1038,12 @@ const isoDate = s => { const [y,m,d]=String(s).split('-').map(Number); return ne
 function asistRef(){ return ls.get('asist') || (S.cfg && S.cfg.asist) || null; }
 async function capLeer(ref){
   if (DEMO) return { meta:{}, data: ls.get('demo_cap', { cuentas:['Efectivo','Caja fuerte'], items:[] }) };
-  const meta = await g(`/drives/${ref.d}/items/${ref.i}?$select=id,eTag,@microsoft.graph.downloadUrl`);
-  const url = meta['@microsoft.graph.downloadUrl']; let data = { items:[] };
-  if (url) { const r = await fetch(url, { cache:'no-store' }); if (r.ok) data = await r.json().catch(()=>({ items:[] })); }
+  const meta = await g(`/drives/${ref.d}/items/${ref.i}?$select=id,eTag`);
+  const t = await token();
+  const r = await fetch(`${G}/drives/${ref.d}/items/${ref.i}/content?t=${Date.now()}`, { headers:{ Authorization:'Bearer '+t }, cache:'no-store' });
+  if (!r.ok) { const j = await r.json().catch(()=>({})); throw new Error((j.error&&j.error.message) || ('Error ' + r.status)); }
+  const txt = await r.text(); let data;
+  try { data = txt.trim() ? JSON.parse(txt) : {}; } catch(e) { throw new Error('El archivo de capturas está dañado'); }
   data.items = data.items || []; return { meta, data };
 }
 async function capGuardar(ref, cambio){
@@ -1217,9 +1220,9 @@ const espejo = L => L.map(d=>({ row:d.row||null, tmp:d.tmp||null, nombre:d.nombr
 async function espejoDeudas(L){
   const ref = asistRef(); if (!ref || ls.get('asist')) return;
   const nuevo = JSON.stringify(espejo(L)); if (S.ultEspejo === nuevo) return;
-  const { data } = await capLeer(ref); if (JSON.stringify(data.deudas||null) === nuevo && !(data.deudaCambios||[]).length) { S.ultEspejo = nuevo; return; }
+  const { data } = await capLeer(ref); if (JSON.stringify(data.deudas||null) === nuevo && !(data.deudaCambios||[]).length && (data.cuentas||[]).length) { S.ultEspejo = nuevo; return; }
   if ((data.deudaCambios||[]).length) return; // primero se aplican sus cambios
-  await capGuardar(ref, D => { D.deudas = JSON.parse(nuevo); }); S.ultEspejo = nuevo;
+  await capGuardar(ref, D => { D.deudas = JSON.parse(nuevo); if (S.cuentas.length) D.cuentas = S.cuentas; }); S.ultEspejo = nuevo;
 }
 async function aplicarCambiosDeudas(){
   const ref = asistRef(); if (!ref || ls.get('asist')) return 0;
