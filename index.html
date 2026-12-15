@@ -807,7 +807,6 @@ function vHome(){
     <div class="card" style="display:flex;flex-direction:column;gap:6px;border-color:${pos?'#CFE3D6':'#EBC9C0'};background:${pos?'#F4FAF6':'#FCF4F1'}">
       <div class="row"><span class="small mut">Te quedó este mes <span style="font-size:11px">(ingresos − pagos)</span></span><span class="small" style="color:${pos?'#2E6B47':'var(--err)'};font-weight:600">${pos?'▲ Ganaste':'▼ Te faltó'}</span></div>
       <span class="num" style="font-size:26px;font-weight:650;color:${pos?'#2E6B47':'var(--err)'}">${H(res)}</span>
-      <span class="small mut">Acumulado ${S.year||''}: <b style="color:var(--tx)" class="num">${H(acum)}</b></span>
     </div>
     <div class="grid2">
      <div class="tile"><span class="l">Ingresos</span><span class="v num" style="color:#2E6B47">${H(R.INGRESOS)}</span></div>
