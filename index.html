@@ -795,9 +795,9 @@ function vHome(){
   shell(`
   <header class="top"><div><div class="eyebrow">${MESES[m].toLowerCase()} ${S.year||''}</div><h1>Hola, ${esc((S.me&&S.me.givenName)||'Joseph')}</h1></div>
    <div style="display:flex;gap:8px">
+    <button class="chip" id="rf" aria-label="Actualizar" style="width:44px;height:44px;padding:0;display:flex;align-items:center;justify-content:center">${ic('refresh',18)}</button>
     <button class="chip" id="eye" aria-label="${S.hide?'Mostrar patrimonio':'Ocultar patrimonio'}" style="width:44px;height:44px;padding:0;display:flex;align-items:center;justify-content:center">${svg(S.hide?EYE_OFF:EYE_ON,19)}</button>
     <button class="chip" data-go="ajustes" aria-label="Ajustes" style="width:44px;height:44px;padding:0;display:flex;align-items:center;justify-content:center">${ic('gear',18)}</button>
-    <button class="chip" id="rf" aria-label="Actualizar" style="width:44px;height:44px;padding:0;display:flex;align-items:center;justify-content:center">${ic('refresh',18)}</button>
    </div></header>
   <div class="pad cols"><div class="col" style="display:flex;flex-direction:column">
   ${P ? `<div class="hero"><span class="eyebrow">Patrimonio neto</span><span class="big num">${HM(P.neto)}</span>
@@ -1329,6 +1329,12 @@ function demoUsed(sheet){
   return { address:"'Tabla'!A1:B5", values:[['Cat','Kw'],['Super','super'],['Casa','cfe'],['Viaticos','uber'],['Restaurantes','restaurante']] };
 }
 
+let ULT_VISTA = Date.now();
+document.addEventListener('visibilitychange', async ()=>{
+  if (document.hidden) { ULT_VISTA = Date.now(); return; }
+  if (!S.loaded || DEMO || ls.get('asist') || Date.now()-ULT_VISTA < 60000 || document.querySelector('.sheet') || S.imp) return;
+  try { S.months={}; await loadAll(); if (['home','movs','analisis'].includes(S.view)) render(); } catch(e) {}
+});
 boot();
 </script>
 </body>
