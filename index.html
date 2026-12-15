@@ -867,8 +867,10 @@ async function vAnalisis(){
   const colOf = (v,i) => esRes ? (v>=0?'#4E9A6B':'#C9705A') : (i===C.a ? 'var(--gr)' : (C.on && i===C.b ? '#C9A961' : '#C9D3EA'));
   const opOf = i => esRes && !(i===C.a || (C.on && i===C.b)) ? .45 : 1;
   const mesSel = (id,v) => `<select class="in" id="${id}" style="height:40px;font-size:14px;padding:0 10px">${MESES.map((x,i)=>`<option value="${i}" ${i===v?'selected':''}>${NOM(i)}</option>`).join('')}</select>`;
+  const tab = S.anTab || 'mes';
   shell(`<header class="top"><div><div class="eyebrow">${S.year||''}</div><h1>Análisis</h1></div></header>
- <div class="pad cols"><div class="col">
+ <div class="pad" style="margin-bottom:12px"><div class="seg" id="antab"><button data-tab="mes" class="${tab==='mes'?'on':''}">Por mes</button><button data-tab="anio" class="${tab==='anio'?'on':''}">Resumen del año</button></div></div>
+ <div class="pad cols" style="${tab==='mes'?'':'display:none'}"><div class="col">
    <div class="chips" id="met">${MET.map(([k,l])=>`<button class="chip ${k===met?'on':''}" data-k="${k}">${l}</button>`).join('')}</div>
    <div class="card sec" style="margin-top:12px">
     <div class="row small"><span class="mut">${lab} por mes · toca un mes</span></div>
@@ -885,7 +887,8 @@ async function vAnalisis(){
     ${C.on?`<div class="row small mut" style="justify-content:flex-start;gap:14px"><span><i style="display:inline-block;width:10px;height:10px;border-radius:2px;background:var(--gr)"></i> ${NOM(C.a)}</span><span><i style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#C9A961"></i> ${NOM(C.b)}</span></div>`:''}
     <div id="cats" class="card" style="display:flex;flex-direction:column;gap:12px"><div class="spin"></div></div></div>
   </div></div>
-  <div class="pad"><div class="sec"><h2>Resumen ${S.year||''}</h2>${resumenAnual(R, conDatos)}</div></div>`);
+  <div class="pad" style="${tab==='anio'?'':'display:none'}"><div class="sec" style="margin-top:0">${resumenAnual(R, conDatos)}</div></div>`);
+  $('#antab').querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{ S.anTab=b.dataset.tab; render(); scrollTo(0,0); });
   $('#met').querySelectorAll('button').forEach(b=>b.onclick=()=>{S.metric=b.dataset.k;render();});
   $('#app').querySelectorAll('.bars .b').forEach(b=>b.onclick=()=>{ C.a=+b.dataset.m; S.sel=C.a; render(); });
   $('#ma').onchange=e=>{ C.a=+e.target.value; S.sel=C.a; render(); };
@@ -1170,6 +1173,8 @@ function captura(){
     const hoy=new Date(), ayer=new Date(Date.now()-86400000); const same=(a,b)=>a.toDateString()===b.toDateString();
     sh.innerHTML = `<div class="panel" role="dialog" aria-label="Nuevo movimiento">
      <div class="row"><button class="chip" data-x aria-label="Cerrar" style="width:44px;height:44px;padding:0;display:flex;align-items:center;justify-content:center">${ic('x',20,2)}</button><h2 style="font-size:17px">Nuevo movimiento</h2><span style="width:44px"></span></div>
+     <button class="btn ghost" id="dict" style="height:48px;display:flex;align-items:center;justify-content:center;gap:8px;${st.oyendo?'border-color:var(--err);color:var(--err)':''}">${svg('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',20)} ${st.oyendo?'Te escucho… toca para terminar':(st.pensando?'Entendiendo…':'Dictar')}</button>
+     ${st.dicho?`<div class="small mut" style="text-align:center">“${esc(st.dicho)}”</div>`:''}
      <div class="seg">${TIPOS.map(t=>`<button data-t="${t.k}" class="${st.tipo===t.k?'on':''}">${t.l}</button>`).join('')}</div>
      <div class="amt"><span>$</span><input id="m" inputmode="decimal" placeholder="0" value="${esc(st.monto)}" aria-label="Monto"></div>
      <div class="chips" style="justify-content:center">${[['Hoy',hoy],['Ayer',ayer]].map(([l,d])=>`<button class="chip ${same(st.fecha,d)?'on':''}" data-d="${d.toISOString()}">${l}</button>`).join('')}
@@ -1189,8 +1194,42 @@ function captura(){
     drawCats();
     sh.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>{st.cuenta=b.dataset.a;draw();});
     $('#ok',sh).onclick=()=>enviar(false);
+    $('#dict',sh).onclick=()=>dictar();
     if(!st.monto && document.activeElement!==d) setTimeout(()=>m.focus(),50);
   };
+  function dictar(){
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) return toast('Aquí no se puede dictar. Usa el micrófono de tu teclado.', true);
+    if (st.rec) { st.rec.stop(); return; }
+    const rec = new SR(); st.rec = rec; rec.lang='es-MX'; rec.interimResults=true; rec.continuous=false; let txt='';
+    rec.onresult = e => { txt = [...e.results].map(r=>r[0].transcript).join(' '); };
+    rec.onerror = e => { if (/not-allowed/.test(e.error)) toast('Dale permiso al micrófono para dictar.', true); };
+    rec.onend = async () => { st.rec=null; st.oyendo=false; if (!txt.trim()) return draw(); st.dicho = txt.trim(); st.pensando=true; draw();
+      try { await interpretar(st.dicho); } catch(e) { toast(e.message, true); } st.pensando=false; draw(); };
+    st.oyendo=true; draw(); try { rec.start(); } catch(e) { st.rec=null; st.oyendo=false; draw(); toast(e.message, true); }
+  }
+  function interpretarLocal(t){
+    const n = norm(t);
+    const mm = n.replace(/(\d),(\d{3})/g,'$1$2').match(/(\d+(?:\.\d+)?)\s*(mil|k)?/); if (mm) st.monto = String(+mm[1] * (mm[2]?1000:1));
+    if (/\b(me pagaron|cobre|ingreso|me depositaron|recibi)\b/.test(n)) st.tipo='ingreso'; else if (/\b(donativo|donacion|tzedaka|tsedaka|maaser)\b/.test(n)) st.tipo='donativo'; else if (/\b(ahorro|inversion|invert)/.test(n)) st.tipo='ahorro'; else if (/\b(pague la tarjeta|pago de|abono a|hipoteca|prestamo)\b/.test(n)) st.tipo='pago'; else st.tipo='gasto';
+    const c = S.cuentas.find(c=>n.includes(norm(c))) || S.cuentas.find(c=>norm(c).split(' ').some(w=>w.length>3 && n.includes(w))); if (c) st.cuenta=c; else if (/efectivo|cash/.test(n)) st.cuenta = S.cuentas.find(c=>/efectivo/i.test(c)) || st.cuenta;
+    if (/\bayer\b/.test(n)) st.fecha=new Date(Date.now()-86400000);
+    const d = t.match(/\b(?:en|de|para|por)\s+(.+?)(?:\s+(?:con|en|de)\s+(?:mi\s+|la\s+)?(?:tarjeta|amex|santander|efectivo|banorte|chase|scotia).*)?$/i); st.desc = (d ? d[1] : t).replace(/\b(ayer|hoy)\b/ig,'').replace(/\s+/g,' ').trim();
+    st.desc = st.desc.charAt(0).toUpperCase()+st.desc.slice(1); st.catManual=false; st.cat='';
+  }
+  async function interpretar(t){
+    interpretarLocal(t);
+    if (!ls.get('aikey')) return;
+    const cats = catsFor('gasto').concat(catsFor('ingreso'),catsFor('pago'),catsFor('donativo'),catsFor('ahorro')).filter((c,i,a)=>a.indexOf(c)===i).slice(0,150);
+    const hoy = new Date();
+    const out = jsonFrom(await claude([{ role:'user', content:`Hoy es ${hoyISO(hoy)}. Joseph dictó: "${t}".\nCuentas válidas: ${JSON.stringify(S.cuentas)}\nCategorías válidas: ${JSON.stringify(cats)}\nResponde SOLO JSON: {"tipo":"gasto|ingreso|pago|donativo|ahorro","monto":numero,"descripcion":"corta, como la anotaría en su Excel","cuenta":"una de las cuentas válidas o vacío","fecha":"AAAA-MM-DD","categoria":"una de las categorías válidas o vacío"}` }], 'Conviertes un movimiento dictado en español mexicano a datos. No inventes; si algo no se dijo, déjalo vacío. "Mil" = 1000.', 400));
+    if (TIPOS.some(T=>T.k===out.tipo)) st.tipo = out.tipo;
+    if (+out.monto>0) st.monto = String(+out.monto);
+    if (out.descripcion) st.desc = String(out.descripcion);
+    if (S.cuentas.includes(out.cuenta)) st.cuenta = out.cuenta;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(out.fecha||'')) st.fecha = isoDate(out.fecha);
+    if (out.categoria && cats.includes(out.categoria)) { st.cat = out.categoria; st.catManual = true; }
+  }
   async function enviar(forzar){
     const monto = num(String(st.monto).replace(/,/g,''));
     const msg=$('#msg',sh);
