@@ -1530,17 +1530,17 @@ function opsSobAsist(ref, getCap, setCap, despues){
 /* ===== Patrimonio: propiedades (hoja PATRIMONIO) ===== */
 const HP = 'PATRIMONIO';
 const P_CAMPOS = [ // col, clave, etiqueta, tipo
-  ['A','nombre','Nombre','txt'], ['C','mt2','Metros (m²)','num'], ['U','estac','Lugares de estacionamiento','txt'], ['D','valor','Valor actual','num'],
+  ['A','nombre','Nombre','txt'], ['C','mt2','Metros (m²)','num'], ['W','recamaras','Recámaras','txt'], ['U','estac','Lugares de estacionamiento','txt'], ['D','valor','Valor actual','num'],
   ['R','compra','Precio de compra','num'], ['F','link','Link de referencia','txt'], ['Q','dueno','A nombre de','txt'], ['P','escritura','¿Tiene escritura?','txt'],
   ['I','estado','Estado (OCUPADO, AIRBNB, DESOCUPADO)','txt'], ['G','renta','Renta al mes','num'], ['T','mantto','Mantenimiento al mes','num'], ['S','predial','Predial al año','num'],
   ['M','hipMes','Hipoteca: pago al mes','num'], ['O','hipSaldo','Hipoteca: cuánto se le debe al banco','num'], ['N','hipTiempo','Hipoteca: tiempo restante','meses'],
 ];
-const P_PREVENTA = [ ['A','nombre','Nombre','txt'], ['C','mt2','Metros (m²)','num'], ['D','compra','Precio de compra','num'], ['F','pagado','Pagado','num'], ['G','pendiente','Pendiente','num'], ['H','entrega','Fecha de entrega aprox.','txt'], ['U','estac','Lugares de estacionamiento','txt'] ];
+const P_PREVENTA = [ ['A','nombre','Nombre','txt'], ['C','mt2','Metros (m²)','num'], ['W','recamaras','Recámaras','txt'], ['D','compra','Precio de compra','num'], ['F','pagado','Pagado','num'], ['G','pendiente','Pendiente','num'], ['H','entrega','Fecha de entrega aprox.','txt'], ['U','estac','Lugares de estacionamiento','txt'] ];
 const colN = c => [...c].reduce((a,ch)=>a*26+ch.charCodeAt(0)-64,0)-1;
 const vNum = v => (typeof v==='number') ? v : (/^\s*\$?\s*-?\s*$/.test(String(v??'')) ? 0 : num(v));
 function seccionDe(a){ const t=norm(a); if (/^desocupados y aun no entregad/.test(t)) return 'noent'; if (/^desocupados/.test(t)) return 'desoc'; if (/^inversiones en preventa/.test(t)) return 'prev'; if (/^inmuebles propios vivienda/.test(t)) return 'viv'; if (/^deudas e hipotecas/.test(t)) return 'fin'; return null; }
 async function propiedadesLeer(){
-  const r = await g(`${ws(HP)}/range(address='A1:V34')?$select=values,formulas`);
+  const r = await g(`${ws(HP)}/range(address='A1:W34')?$select=values,formulas`);
   const V = r.values, F = r.formulas; const out = []; let sec = 'rent';
   for (let i=3;i<V.length;i++){ const row=i+1, a=String(V[i][0]??'').trim(); const nueva = seccionDe(a); if (nueva) { sec = nueva; if (sec==='fin') break; continue; }
     if (!a || String(F[i][3]).startsWith('=SUM') || a.length>60) continue;
@@ -1571,10 +1571,10 @@ async function hipotecasAlDia(L){
   return n;
 }
 async function prepararHojaPatrimonio(){
-  const h = await getRange(HP, 'U3:V3');
-  if (!String(h[0][0]||'').trim() || !String(h[0][1]||'').trim()) await patchRange(HP, 'U3:V3', [['ESTACIONAMIENTO','HIPOTECA ACTUALIZADA AL']]);
+  const h = await getRange(HP, 'U3:W3');
+  if (!String(h[0][0]||'').trim() || !String(h[0][1]||'').trim() || !String(h[0][2]||'').trim()) await patchRange(HP, 'U3:W3', [['ESTACIONAMIENTO','HIPOTECA ACTUALIZADA AL','RECÁMARAS']]);
 }
-const REQ = { rent:['mt2','estac','valor','compra','link','dueno','escritura','estado','renta'], desoc:['mt2','estac','valor','compra','link','dueno','escritura'], noent:['mt2','estac','valor','compra','dueno'], viv:['mt2','estac','valor','compra','dueno','escritura'], prev:['mt2','estac','compra','pagado','entrega'] };
+const REQ = { rent:['mt2','recamaras','estac','valor','compra','link','dueno','escritura','estado','renta'], desoc:['mt2','recamaras','estac','valor','compra','link','dueno','escritura'], noent:['mt2','recamaras','estac','valor','compra','dueno'], viv:['mt2','recamaras','estac','valor','compra','dueno','escritura'], prev:['mt2','recamaras','estac','compra','pagado','entrega'] };
 const vacio = (p,k) => { if (p.f && p.f[k]) return false; const r = p.raw ? p.raw[k] : String(p[k]??''); return r==='' || /^\$?\s*-?\s*$/.test(r); };
 function faltan(p){
   const camp = p.sec==='prev' ? P_PREVENTA : P_CAMPOS; const lab = k => (camp.find(x=>x[1]===k)||[])[2] || k;
@@ -1630,7 +1630,7 @@ async function registrarAbono(t, est, abono){
 const SEC_TXT = { rent:'Rentadas', desoc:'Desocupadas', noent:'Desocupadas y aún no entregadas', prev:'En preventa', viv:'Vivienda propia' };
 
 /* --- Agregar / borrar propiedades en la hoja PATRIMONIO --- */
-async function patLeerTodo(){ const r = await g(`${ws(HP)}/range(address='A1:V80')?$select=values,formulas`); return { V:r.values, F:r.formulas }; }
+async function patLeerTodo(){ const r = await g(`${ws(HP)}/range(address='A1:W80')?$select=values,formulas`); return { V:r.values, F:r.formulas }; }
 const filaInsertar = r => g(`${ws(HP)}/range(address='${r}:${r}')/insert`, { method:'POST', body:JSON.stringify({ shift:'Down' }) });
 const filaBorrar = r => g(`${ws(HP)}/range(address='${r}:${r}')/delete`, { method:'POST', body:JSON.stringify({ shift:'Up' }) });
 function tablaHip(V,F){
@@ -1662,7 +1662,7 @@ async function agregarPropiedad(sec, d){
   await filaInsertar(r);
   const fv = filaValores(sec, r, d);
   await g(`${ws(HP)}/range(address='${fv.rango}')`, { method:'PATCH', body:JSON.stringify({ formulas:fv.f }) });
-  if (fv.u) await patchRange(HP, `U${r}:U${r}`, [[fv.u]]);
+  if (fv.u) await patchRange(HP, `U${r}:U${r}`, [[fv.u]]); if (d.recamaras) await patchRange(HP, `W${r}:W${r}`, [[txtCel(String(d.recamaras))]]);
   if (sec!=='prev' && (d.hipMes>0 || d.hipSaldo>0)) { const hoy=new Date(); await patchRange(HP, `V${r}:V${r}`, [[toSerial(new Date(hoy.getFullYear(),hoy.getMonth(),1))]]); await asegurarEnTablaHip(r, d.nombre); }
   if (sec==='desoc') await arreglarTotDesoc();
   return r;
@@ -1700,7 +1700,7 @@ async function vPatrimonio(){
     <div class="chips">${[...(totFalt?[['llenar','⚠ Por llenar']]:[]),['todas','Todas'],['rent','Rentadas'],['desoc','Desocupadas'],['hip','Con hipoteca'],['prev','Preventa'],['viv','Vivienda']].map(([k,l])=>`<button class="chip ${filtro===k?'on':''}" data-pf="${k}">${l}</button>`).join('')}</div>
     ${lista.map(p=>`<button class="card" data-p="${p.row}" style="display:flex;flex-direction:column;gap:6px;text-align:left;width:100%;cursor:pointer">
       <div class="row" style="width:100%"><b style="font-size:15px;min-width:0">${esc(p.nombre)}</b><b class="num" style="font-size:16px;white-space:nowrap">${HM(p.sec==='prev'?p.compra:p.valor)}</b></div>
-      <div class="row small" style="width:100%;justify-content:flex-start;gap:8px;flex-wrap:wrap">${badge(p)}${p.mt2?`<span class="mut">${p.mt2} m²</span>`:''}${p.estac?`<span class="mut">· ${esc(p.estac)} estac.</span>`:''}${p.renta&&p.sec!=='viv'?`<span class="mut">· renta ${fmt(p.renta)}</span>`:''}${p.dueno?`<span class="mut">· ${esc(p.dueno)}</span>`:''}</div>
+      <div class="row small" style="width:100%;justify-content:flex-start;gap:8px;flex-wrap:wrap">${badge(p)}${p.mt2?`<span class="mut">${p.mt2} m²</span>`:''}${p.recamaras&&!/^n\/?a$/i.test(p.recamaras)?`<span class="mut">· ${esc(p.recamaras)} rec.</span>`:''}${p.estac?`<span class="mut">· ${esc(p.estac)} estac.</span>`:''}${p.renta&&p.sec!=='viv'?`<span class="mut">· renta ${fmt(p.renta)}</span>`:''}${p.dueno?`<span class="mut">· ${esc(p.dueno)}</span>`:''}</div>
       ${p.sec==='prev' ? `<div class="small"><span class="mut">Pagado</span> <b>${fmt(p.pagado)}</b> · <span class="mut">pendiente</span> <b style="color:var(--gd)">${fmt(p.pendiente)}</b>${p.entrega?` · entrega ${esc(p.entrega)}`:''}</div><div class="track"><i style="width:${p.compra?Math.min(100,p.pagado/p.compra*100):0}%;background:var(--gr)"></i></div>`
         : p.est && p.est.prox ? `<div class="small"><span class="mut">${esc(p.tabla.banco)} · debes</span> <b style="color:var(--err)">${fmt(p.est.saldo)}</b> · <span class="mut">próximo ${fechaTxt(p.est.prox.fecha)}</span> <b>${fmt(p.est.prox.pago)}</b><br><span class="mut">de ese pago: ${fmt(p.est.prox.capital)} a capital · ${fmt(p.est.prox.interes)} de interés · faltan ${txtMeses(p.est.restantes)} (termina ${p.est.fin.toLocaleDateString('es-MX',{month:'short',year:'numeric'})})</span></div>`
         : (p.hipMes>0||p.hipSaldo>0) ? `<div class="small"><span class="mut">Hipoteca</span> <b>${fmt(p.hipMes)}</b>/mes · <span class="mut">debes al banco</span> <b style="color:var(--err)">${fmt(p.hipSaldo)}</b>${p.hipTiempo>0?` · faltan ${txtMeses(p.hipTiempo)} (termina ${finHip(p.hipTiempo)})`:''}</div>` : '<div class="small mut">Sin hipoteca</div>'}
