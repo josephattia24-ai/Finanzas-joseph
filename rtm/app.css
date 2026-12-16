@@ -174,3 +174,13 @@ body.auth #main{max-width:none;min-height:100vh;display:grid;place-items:center;
 .kv dd .num{word-break:normal;overflow-wrap:normal}
 .grid>.kpi .kv{grid-template-columns:auto minmax(0,1fr)}
 .grid>.kpi .kv dd{text-align:right}
+/* Pestañas: nunca se encogen ni se enciman; en teléfono se ven como botones separados que se deslizan */
+.tabs2 button,.chips button{flex:none}
+.tabs2{-webkit-overflow-scrolling:touch;scroll-snap-type:x proximity}
+.tabs2 button{scroll-snap-align:start}
+@media (max-width:899px){
+  .tabs2{gap:8px;border-bottom:0;padding:2px 0 10px;margin-bottom:14px;mask-image:linear-gradient(90deg,#000 88%,transparent);-webkit-mask-image:linear-gradient(90deg,#000 88%,transparent)}
+  .tabs2 button{border:1px solid var(--line);background:var(--paper);border-radius:22px;padding:9px 16px;font-size:14px;color:var(--ink)}
+  .tabs2 button.on{background:var(--g);border-color:var(--g);color:var(--gi)}
+  .tabs2 button:last-child{margin-right:40px}
+}

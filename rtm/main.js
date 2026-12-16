@@ -19,6 +19,7 @@ RTM.render = () => {
   try { main.innerHTML = fn ? fn(r.id) : V.inicio(); }
   catch (e) { console.error(e); main.innerHTML = `<div class="err">No se pudo mostrar esta vista: ${esc(e.message)}</div>`; }
   if (same) window.scrollTo(0, sy); else window.scrollTo(0, 0);
+  main.querySelectorAll('.tabs2 button.on').forEach(b => { const bar = b.parentElement; bar.scrollLeft = Math.max(0, b.offsetLeft - 16); });
   RTM._lastRoute = location.hash;
 };
 let raf = 0;
