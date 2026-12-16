@@ -130,3 +130,47 @@ body.auth #side,body.auth #top,body.auth #tabs,body.auth #banner{display:none}
 body.auth #app{grid-template-columns:minmax(0,1fr)}
 body.auth #main{max-width:none;min-height:100vh;display:grid;place-items:center;padding:24px 16px}
 .authbox{width:min(420px,100%);padding:28px}
+/* Siempre en la paleta de marca (beige / verde), aunque el teléfono esté en modo oscuro */
+:root{color-scheme:light}
+/* Teléfono plegable abierto y tabletas: dos columnas, ventanas centradas, navegación inferior */
+@media (min-width:640px) and (max-width:899px){
+  #main{padding:22px 24px calc(110px + env(safe-area-inset-bottom))}
+  #top{padding-left:max(24px,env(safe-area-inset-left));padding-right:max(24px,env(safe-area-inset-right))}
+  .g2,.hero{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+  .big3{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr))}
+  #modal{padding:24px;place-items:center}
+  .sheet,.sheet.wide{width:min(720px,100%);max-height:calc(100vh - 48px);border-radius:18px}
+  .mf{padding-bottom:14px}
+  #tabs{grid-template-columns:repeat(5,minmax(0,120px));justify-content:center}
+  #tabs a{flex-direction:row;gap:8px;font-size:13px;padding:12px 4px}
+  .hide-s{display:inline}
+}
+/* Teléfono doblado (pantalla angosta) */
+@media (max-width:420px){
+  h1{font-size:26px}
+  .kpi .v{font-size:22px}
+  .ph{gap:10px}.ph .btn{min-height:38px}
+  .card{padding:15px}
+  #main{padding-left:12px;padding-right:12px}
+}
+/* Teléfono acostado o abierto en horizontal con poca altura */
+@media (max-height:500px) and (orientation:landscape){
+  #tabs a{padding:5px 2px}#tabs svg{width:18px;height:18px}
+  .sheet,.sheet.wide{max-height:calc(100vh - 16px)}
+}
+/* Áreas seguras de iPhone en horizontal */
+@media (orientation:landscape) and (max-width:899px){
+  #main{padding-left:max(20px,env(safe-area-inset-left));padding-right:max(20px,env(safe-area-inset-right))}
+  #tabs{padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)}
+}
+.big3 .v{word-break:normal;overflow-wrap:normal}
+.kv dd .num{white-space:normal}
+@media (min-width:640px) and (max-width:899px){ .hero{grid-template-columns:minmax(0,1fr)} }
+@media (max-width:639px){
+  .big3>div{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:10px 12px}
+  .big3 .l{flex:none;max-width:45%}.big3 .v{margin:0;text-align:right}
+}
+.kv dd .num{word-break:normal;overflow-wrap:normal}
+.grid>.kpi .kv{grid-template-columns:auto minmax(0,1fr)}
+.grid>.kpi .kv dd{text-align:right}
