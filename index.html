@@ -311,7 +311,7 @@ function shell(inner){
   $('#app').querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>{S.view=b.dataset.go;render();scrollTo(0,0);});
   $('[data-add]').onclick=()=>captura();
 }
-function render(){ if (S.view==='importar' && S.imp) return vRevision(); ({home:vHome, analisis:vAnalisis, movs:vMovs, ajustes:vAjustes, importar:vImportar, chat:vChat, aprobar:vAprobar, deudas:vDeudas, patrimonio:vPatrimonio})[S.view](); }
+function render(){ if (S.view==='importar' && S.imp) return vRevision(); ({home:vHome, analisis:vAnalisis, movs:vMovs, ajustes:vAjustes, importar:vImportar, chat:vChat, aprobar:vAprobar, deudas:vDeudas, patrimonio:vPatrimonio, llenar:vLlenar})[S.view](); }
 /* ===== Almacenamiento auxiliar en OneDrive (no toca tu Excel) ===== */
 const APPDIR = 'Finanzas App';
 async function odGetJSON(path, dflt){
@@ -828,8 +828,8 @@ function vHome(){
   const gp=$('#gopat'); if(gp) gp.onclick=()=>{ S.view='patrimonio'; render(); scrollTo(0,0); };
   (async()=>{ if (DEMO && !S.props) S.props = DEMO_PROPS; if (!S.props && !S.cargandoProps) { S.cargandoProps = true; try { S.props = await propiedadesLeer(); } catch(e) {} S.cargandoProps = false; }
     const n = (S.props||[]).reduce((a,p)=>a+faltan(p).length,0); if (!n || S.view!=='home' || $('#pendav')) return; const col=$('.cols .col'); if(!col) return;
-    col.insertAdjacentHTML('afterbegin', `<button class="card row" id="pendav" style="width:100%;margin-bottom:12px;border-color:#E6D3A3;background:var(--gdd);cursor:pointer;text-align:left"><span><b>⚠ Te faltan ${n} datos por llenar</b><br><span class="small mut">En tus propiedades · toca para completarlos</span></span><span class="gd" style="font-weight:700">›</span></button>`);
-    $('#pendav').onclick=()=>{ S.view='patrimonio'; S.patFiltro='llenar'; render(); scrollTo(0,0); }; })();
+    col.insertAdjacentHTML('afterbegin', `<button class="card row" id="pendav" style="width:100%;margin-bottom:12px;border-color:#E6D3A3;background:var(--gdd);cursor:pointer;text-align:left"><span><b>⚠ Te faltan ${n} datos por llenar</b><br><span class="small mut">En tus propiedades · toca para llenarlos todos de jalón</span></span><span class="gd" style="font-weight:700">›</span></button>`);
+    $('#pendav').onclick=()=>{ S.view='llenar'; render(); scrollTo(0,0); }; })();
   appCfg().then(async()=>{ if (Date.now()-(S.ultSyncDeu||0) > 60000) { S.ultSyncDeu=Date.now(); const n = await aplicarCambiosDeudas().catch(()=>0); if (n) toast(`Tu asistente actualizó ${n} deuda${n>1?'s':''}`); if (asistRef()) deudasLeer().then(L=>{ S.deudas=L; return espejoDeudas(L); }).catch(()=>{});
     const ns = await aplicarCambiosSobres().catch(()=>0); if (ns) toast(`Tu asistente movió ${ns} cosa${ns>1?'s':''} en los sobres`);
     if (asistRef()) sobresConMovs().then(L=>{ S.sobres=L; return espejoSobres(L); }).catch(()=>{}); } }).catch(()=>{});
@@ -1577,6 +1577,44 @@ async function prepararHojaPatrimonio(){
 }
 const REQ = { rent:['tipo','uso','mt2','recamaras','estac','valor','compra','link','dueno','escritura','estado','renta'], desoc:['tipo','uso','mt2','recamaras','estac','valor','compra','link','dueno','escritura'], noent:['tipo','uso','mt2','recamaras','estac','valor','compra','dueno'], viv:['tipo','uso','mt2','recamaras','estac','valor','compra','dueno','escritura'], prev:['tipo','uso','mt2','recamaras','estac','compra','pagado','entrega'] };
 const vacio = (p,k) => { if (p.f && p.f[k]) return false; const r = p.raw ? p.raw[k] : String(p[k]??''); return r==='' || /^\$?\s*-?\s*$/.test(r); };
+function faltanK(p){
+  const out = (REQ[p.sec]||[]).filter(k=>vacio(p,k));
+  if (p.sec!=='prev') { if (p.hipSaldo>0 && !(p.hipMes>0)) out.push('hipMes'); if (p.hipMes>0 && !(p.hipSaldo>0)) out.push('hipSaldo'); if ((p.hipMes>0||p.hipSaldo>0) && !(p.hipTiempo>0) && !(p.f&&p.f.hipTiempo) && !p.tabla) out.push('hipTiempo'); }
+  return out;
+}
+function campoInput(p, k, cls){
+  const camp = p.sec==='prev' ? P_PREVENTA : P_CAMPOS; const d = camp.find(x=>x[1]===k); if (!d) return ''; const [c,,l,t,ops] = d; const id = `${p.row}_${k}`;
+  const st = 'style="border-color:var(--gd);background:#FFFCF4"';
+  if (t==='sel') return `<label class="f">${l}<select class="in ${cls}" data-row="${p.row}" data-k="${k}" ${st}><option value="">Escoger…</option>${ops.map(o=>`<option>${esc(o)}</option>`).join('')}</select></label>`;
+  if (t==='meses') return `<div class="f" style="font-size:12px;color:var(--mut)">${l}<div class="grid2"><input class="in ${cls}" data-row="${p.row}" data-k="${k}" data-p="y" inputmode="numeric" placeholder="Años" ${st}><input class="in ${cls}" data-row="${p.row}" data-k="${k}" data-p="m" inputmode="numeric" placeholder="Meses" ${st}></div></div>`;
+  return `<label class="f">${l}<input class="in ${cls}" data-row="${p.row}" data-k="${k}" ${t==='num'?'inputmode="decimal"':''} placeholder="${t==='num'?'Cantidad':'Escribe o pon N/A'}" ${st}></label>`;
+}
+async function vLlenar(){
+  shell(`<header class="top"><div><div class="eyebrow">Patrimonio</div><h1>Llenar pendientes</h1></div><button class="chip" id="bk">Volver</button></header><div class="pad narrow" id="ll" style="display:flex;flex-direction:column;gap:12px"><div class="spin"></div></div>`);
+  $('#bk').onclick=()=>{ S.view='patrimonio'; render(); };
+  let L = S.props;
+  try { if (!L && !DEMO) { const [L0,T] = await Promise.all([propiedadesLeer(), tablasHipLeer()]); S.tablasHip=T; for (const p of L0){ const t=T[norm(p.nombre)]; if(t){ p.tabla=t; p.est=estadoHip(t); } } L = S.props = L0; } else if (!L) L = S.props = DEMO_PROPS; }
+  catch(e) { $('#ll').innerHTML=`<div class="warn" style="color:var(--err)">${esc(e.message)}</div>`; return; }
+  const pend = L.map(p=>({ p, ks:faltanK(p) })).filter(x=>x.ks.length);
+  const total = pend.reduce((a,x)=>a+x.ks.length,0);
+  if (!total) { $('#ll').innerHTML = '<div class="card" style="color:#2E6B47">✓ No te falta ningún dato. Todo está completo.</div>'; return; }
+  $('#ll').innerHTML = `<div class="card small">Te faltan <b>${total}</b> datos en <b>${pend.length}</b> propiedades. Llena los que sepas; lo que dejes vacío se queda pendiente. Si algo no aplica, escribe <b>N/A</b>.</div>
+    ${pend.map(({p,ks})=>`<div class="card" style="display:flex;flex-direction:column;gap:10px"><div class="row"><b>${esc(p.nombre)}</b><span class="small mut">${ks.length} dato${ks.length>1?'s':''}</span></div>${ks.map(k=>campoInput(p,k,'llf')).join('')}</div>`).join('')}
+    <div style="position:sticky;bottom:calc(84px + env(safe-area-inset-bottom));z-index:3"><button class="btn" id="llok" style="box-shadow:0 6px 18px rgba(28,35,51,.18)">Guardar todo en mi Excel</button></div><div id="llm"></div>`;
+  $('#llok').onclick = async () => {
+    const b=$('#llok'); b.disabled=true; b.textContent='Guardando…'; let n=0;
+    try {
+      for (const {p,ks} of pend) { const camp = p.sec==='prev' ? P_PREVENTA : P_CAMPOS;
+        for (const k of ks) { const d = camp.find(x=>x[1]===k); if (!d) continue; const [c,,,t] = d; let v;
+          if (t==='meses') { const y=$(`[data-row="${p.row}"][data-k="${k}"][data-p="y"]`).value.trim(), m=$(`[data-row="${p.row}"][data-k="${k}"][data-p="m"]`).value.trim(); if (y===''&&m==='') continue; v=(parseInt(y)||0)*12+(parseInt(m)||0); }
+          else { const raw = $(`[data-row="${p.row}"][data-k="${k}"]`).value.trim(); if (raw==='') continue; v = /^n\/?a$/i.test(raw) ? 'N/A' : t==='num' ? num(raw.replace(/,/g,'')) : (t==='sel' ? raw : txtCel(raw)); }
+          if (!DEMO) await patchRange(HP, `${c}${p.row}:${c}${p.row}`, [[v]]);
+          p[k] = (t==='num'||t==='meses') ? (v==='N/A'?0:v) : String(v).replace(/^'/,''); if (p.raw) p.raw[k] = String(v); n++; } }
+      toast(n ? `✓ ${n} dato${n>1?'s':''} guardado${n>1?'s':''} en tu Excel` : 'No llenaste nada');
+      if (n) loadAll().catch(()=>{}); vLlenar();
+    } catch(e) { b.disabled=false; b.textContent='Guardar todo en mi Excel'; $('#llm').innerHTML=`<div class="warn" style="color:var(--err)">${esc(e.message)} · Se guardaron ${n} datos antes del error.</div>`; }
+  };
+}
 function faltan(p){
   const camp = p.sec==='prev' ? P_PREVENTA : P_CAMPOS; const lab = k => (camp.find(x=>x[1]===k)||[])[2] || k;
   const out = (REQ[p.sec]||[]).filter(k=>vacio(p,k)).map(lab);
@@ -1696,7 +1734,7 @@ async function vPatrimonio(){
   $('#pl').innerHTML = `<div class="hero"><span class="eyebrow">Valor de tus inmuebles</span><span class="big num">${HM(valor)}</span>
      <div class="row small" style="justify-content:flex-start;gap:14px;flex-wrap:wrap"><span class="mut">Debes al banco <b style="color:var(--tx)">${HM(deuda)}</b></span><span class="mut">Hipotecas <b style="color:var(--tx)">${H(mens)}</b>/mes</span><span class="mut">Rentas <b style="color:#2E6B47">${H(renta)}</b>/mes</span></div>
      ${prev.length?`<span class="small mut">Preventa: ${prev.length} · pendiente de pagar ${H(prevPend)}</span>`:''}</div>
-    ${totFalt?`<button class="card row" id="pfalt" style="width:100%;cursor:pointer;text-align:left;border-color:#E6D3A3;background:var(--gdd)"><span><b>⚠ Te faltan ${totFalt} datos por llenar</b><br><span class="small mut">En ${L.filter(p=>faltan(p).length).length} propiedades · toca para verlas</span></span><span class="gd" style="font-weight:700">›</span></button>`:'<div class="card small" style="color:#2E6B47;border-color:#CFE3D6;background:#F4FAF6">✓ Todas tus propiedades tienen sus datos completos</div>'}
+    ${totFalt?`<button class="card row" id="pfalt" style="width:100%;cursor:pointer;text-align:left;border-color:#E6D3A3;background:var(--gdd)"><span><b>⚠ Te faltan ${totFalt} datos por llenar</b><br><span class="small mut">En ${L.filter(p=>faltan(p).length).length} propiedades · toca para llenarlos todos de jalón</span></span><span class="gd" style="font-weight:700">›</span></button>`:'<div class="card small" style="color:#2E6B47;border-color:#CFE3D6;background:#F4FAF6">✓ Todas tus propiedades tienen sus datos completos</div>'}
     <button class="btn" id="np">+ Agregar propiedad</button>
     <div class="chips">${[...(totFalt?[['llenar','⚠ Por llenar']]:[]),['todas','Todas'],['rent','Rentadas'],['desoc','Desocupadas'],['hip','Con hipoteca'],['prev','Preventa'],['viv','Vivienda propia'],['com','Uso comercial'],['fid','Fideicomisos']].map(([k,l])=>`<button class="chip ${filtro===k?'on':''}" data-pf="${k}">${l}</button>`).join('')}</div>
     ${lista.map(p=>`<button class="card" data-p="${p.row}" style="display:flex;flex-direction:column;gap:6px;text-align:left;width:100%;cursor:pointer">
@@ -1709,7 +1747,7 @@ async function vPatrimonio(){
     </button>`).join('') || '<div class="card mut">No hay propiedades en este filtro.</div>'}
     <div class="small mut" style="text-align:center">Se lee y guarda en tu hoja PATRIMONIO. Cada mes, a la deuda con el banco se le resta la mensualidad de la hipoteca.</div>`;
   $('#pl').querySelectorAll('[data-pf]').forEach(b=>b.onclick=()=>{ S.patFiltro=b.dataset.pf; vPatrimonio(); });
-  const pfa=$('#pfalt'); if(pfa) pfa.onclick=()=>{ S.patFiltro='llenar'; vPatrimonio(); };
+  const pfa=$('#pfalt'); if(pfa) pfa.onclick=()=>{ S.view='llenar'; render(); scrollTo(0,0); };
   $('#np').onclick=()=>editarPropiedad({ row:null, sec:'rent', f:{}, raw:{}, nombre:'', estado:'OCUPADO' });
   if (filtro==='llenar' && !totFalt) { S.patFiltro='todas'; }
   $('#pl').querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>editarPropiedad(L.find(p=>p.row===+b.dataset.p)));
