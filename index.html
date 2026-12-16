@@ -826,6 +826,10 @@ function vHome(){
   const va=$('#verA'); if(va) va.onclick=e=>{e.preventDefault();S.view='analisis';render();};
   const gd=$('#godeu'); if(gd) gd.onclick=()=>{ S.view='deudas'; render(); scrollTo(0,0); };
   const gp=$('#gopat'); if(gp) gp.onclick=()=>{ S.view='patrimonio'; render(); scrollTo(0,0); };
+  (async()=>{ if (DEMO && !S.props) S.props = DEMO_PROPS; if (!S.props && !S.cargandoProps) { S.cargandoProps = true; try { S.props = await propiedadesLeer(); } catch(e) {} S.cargandoProps = false; }
+    const n = (S.props||[]).reduce((a,p)=>a+faltan(p).length,0); if (!n || S.view!=='home' || $('#pendav')) return; const col=$('.cols .col'); if(!col) return;
+    col.insertAdjacentHTML('afterbegin', `<button class="card row" id="pendav" style="width:100%;margin-bottom:12px;border-color:#E6D3A3;background:var(--gdd);cursor:pointer;text-align:left"><span><b>⚠ Te faltan ${n} datos por llenar</b><br><span class="small mut">En tus propiedades · toca para completarlos</span></span><span class="gd" style="font-weight:700">›</span></button>`);
+    $('#pendav').onclick=()=>{ S.view='patrimonio'; S.patFiltro='llenar'; render(); scrollTo(0,0); }; })();
   appCfg().then(async()=>{ if (Date.now()-(S.ultSyncDeu||0) > 60000) { S.ultSyncDeu=Date.now(); const n = await aplicarCambiosDeudas().catch(()=>0); if (n) toast(`Tu asistente actualizó ${n} deuda${n>1?'s':''}`); if (asistRef()) deudasLeer().then(L=>{ S.deudas=L; return espejoDeudas(L); }).catch(()=>{});
     const ns = await aplicarCambiosSobres().catch(()=>0); if (ns) toast(`Tu asistente movió ${ns} cosa${ns>1?'s':''} en los sobres`);
     if (asistRef()) sobresConMovs().then(L=>{ S.sobres=L; return espejoSobres(L); }).catch(()=>{}); } }).catch(()=>{});
@@ -1541,8 +1545,8 @@ async function propiedadesLeer(){
   for (let i=3;i<V.length;i++){ const row=i+1, a=String(V[i][0]??'').trim(); const nueva = seccionDe(a); if (nueva) { sec = nueva; if (sec==='fin') break; continue; }
     if (!a || String(F[i][3]).startsWith('=SUM') || a.length>60) continue;
     const cel = c => V[i][colN(c)], esF = c => String(F[i][colN(c)]??'').startsWith('=');
-    const camp = sec==='prev' ? P_PREVENTA : P_CAMPOS; const o = { row, sec, f:{} };
-    for (const [c,k,,t] of camp) { const v = cel(c); o[k] = t==='num' ? vNum(v) : String(v??'').trim(); o.f[k] = esF(c); }
+    const camp = sec==='prev' ? P_PREVENTA : P_CAMPOS; const o = { row, sec, f:{}, raw:{} };
+    for (const [c,k,,t] of camp) { const v = cel(c); o[k] = t==='num' ? vNum(v) : String(v??'').trim(); o.f[k] = esF(c); o.raw[k] = String(v??'').trim(); }
     if (sec!=='prev') { o.hipFecha = V[i][colN('V')]; o.neto = vNum(V[i][colN('H')]); }
     out.push(o); }
   return out;
@@ -1563,6 +1567,14 @@ async function prepararHojaPatrimonio(){
   const h = await getRange(HP, 'U3:V3');
   if (!String(h[0][0]||'').trim() || !String(h[0][1]||'').trim()) await patchRange(HP, 'U3:V3', [['ESTACIONAMIENTO','HIPOTECA ACTUALIZADA AL']]);
 }
+const REQ = { rent:['mt2','estac','valor','compra','link','dueno','escritura','estado','renta'], desoc:['mt2','estac','valor','compra','link','dueno','escritura'], noent:['mt2','estac','valor','compra','dueno'], viv:['mt2','estac','valor','compra','dueno','escritura'], prev:['mt2','estac','compra','pagado','entrega'] };
+const vacio = (p,k) => { if (p.f && p.f[k]) return false; const r = p.raw ? p.raw[k] : String(p[k]??''); return r==='' || /^\$?\s*-?\s*$/.test(r); };
+function faltan(p){
+  const camp = p.sec==='prev' ? P_PREVENTA : P_CAMPOS; const lab = k => (camp.find(x=>x[1]===k)||[])[2] || k;
+  const out = (REQ[p.sec]||[]).filter(k=>vacio(p,k)).map(lab);
+  if (p.sec!=='prev') { if (p.hipSaldo>0 && !(p.hipMes>0)) out.push('Hipoteca: pago al mes'); if (p.hipMes>0 && !(p.hipSaldo>0)) out.push('Hipoteca: cuánto se le debe al banco'); }
+  return out;
+}
 const SEC_TXT = { rent:'Rentadas', desoc:'Desocupadas', noent:'Desocupadas y aún no entregadas', prev:'En preventa', viv:'Vivienda propia' };
 async function vPatrimonio(){
   const filtro = S.patFiltro || 'todas';
@@ -1576,22 +1588,27 @@ async function vPatrimonio(){
   const act = L.filter(p=>p.sec!=='prev');
   const valor = act.reduce((a,p)=>a+p.valor,0), deuda = act.reduce((a,p)=>a+(p.hipSaldo||0),0), mens = act.reduce((a,p)=>a+(p.hipMes||0),0), renta = act.filter(p=>p.sec==='rent').reduce((a,p)=>a+(p.renta||0),0);
   const prev = L.filter(p=>p.sec==='prev'); const prevPend = prev.reduce((a,p)=>a+(p.pendiente||0),0);
-  const F = { todas:p=>true, rent:p=>p.sec==='rent', desoc:p=>p.sec==='desoc'||p.sec==='noent', hip:p=>p.hipMes>0||p.hipSaldo>0, prev:p=>p.sec==='prev', viv:p=>p.sec==='viv' };
+  const totFalt = L.reduce((a,p)=>a+faltan(p).length,0);
+  const F = { llenar:p=>faltan(p).length>0, todas:p=>true, rent:p=>p.sec==='rent', desoc:p=>p.sec==='desoc'||p.sec==='noent', hip:p=>p.hipMes>0||p.hipSaldo>0, prev:p=>p.sec==='prev', viv:p=>p.sec==='viv' };
   const lista = L.filter(F[filtro]);
   const badge = p => { const e = norm(p.estado); const c = /desoc/.test(e)||p.sec==='desoc'||p.sec==='noent' ? ['#FCF4F1','var(--err)'] : /airbnb/.test(e) ? ['#EEF2FA','var(--gr)'] : ['#F4FAF6','#2E6B47'];
     const t = p.sec==='prev' ? 'PREVENTA' : p.sec==='viv' ? 'VIVIENDA' : p.sec==='noent' ? 'NO ENTREGADO' : (p.estado || (p.sec==='desoc'?'DESOCUPADO':'')); return t?`<span style="font-size:11px;font-weight:650;padding:3px 8px;border-radius:8px;background:${c[0]};color:${c[1]}">${esc(t)}</span>`:''; };
   $('#pl').innerHTML = `<div class="hero"><span class="eyebrow">Valor de tus inmuebles</span><span class="big num">${HM(valor)}</span>
      <div class="row small" style="justify-content:flex-start;gap:14px;flex-wrap:wrap"><span class="mut">Debes al banco <b style="color:var(--tx)">${HM(deuda)}</b></span><span class="mut">Hipotecas <b style="color:var(--tx)">${H(mens)}</b>/mes</span><span class="mut">Rentas <b style="color:#2E6B47">${H(renta)}</b>/mes</span></div>
      ${prev.length?`<span class="small mut">Preventa: ${prev.length} · pendiente de pagar ${H(prevPend)}</span>`:''}</div>
-    <div class="chips">${[['todas','Todas'],['rent','Rentadas'],['desoc','Desocupadas'],['hip','Con hipoteca'],['prev','Preventa'],['viv','Vivienda']].map(([k,l])=>`<button class="chip ${filtro===k?'on':''}" data-pf="${k}">${l}</button>`).join('')}</div>
+    ${totFalt?`<button class="card row" id="pfalt" style="width:100%;cursor:pointer;text-align:left;border-color:#E6D3A3;background:var(--gdd)"><span><b>⚠ Te faltan ${totFalt} datos por llenar</b><br><span class="small mut">En ${L.filter(p=>faltan(p).length).length} propiedades · toca para verlas</span></span><span class="gd" style="font-weight:700">›</span></button>`:'<div class="card small" style="color:#2E6B47;border-color:#CFE3D6;background:#F4FAF6">✓ Todas tus propiedades tienen sus datos completos</div>'}
+    <div class="chips">${[...(totFalt?[['llenar','⚠ Por llenar']]:[]),['todas','Todas'],['rent','Rentadas'],['desoc','Desocupadas'],['hip','Con hipoteca'],['prev','Preventa'],['viv','Vivienda']].map(([k,l])=>`<button class="chip ${filtro===k?'on':''}" data-pf="${k}">${l}</button>`).join('')}</div>
     ${lista.map(p=>`<button class="card" data-p="${p.row}" style="display:flex;flex-direction:column;gap:6px;text-align:left;width:100%;cursor:pointer">
       <div class="row" style="width:100%"><b style="font-size:15px;min-width:0">${esc(p.nombre)}</b><b class="num" style="font-size:16px;white-space:nowrap">${HM(p.sec==='prev'?p.compra:p.valor)}</b></div>
       <div class="row small" style="width:100%;justify-content:flex-start;gap:8px;flex-wrap:wrap">${badge(p)}${p.mt2?`<span class="mut">${p.mt2} m²</span>`:''}${p.estac?`<span class="mut">· ${esc(p.estac)} estac.</span>`:''}${p.renta&&p.sec!=='viv'?`<span class="mut">· renta ${fmt(p.renta)}</span>`:''}${p.dueno?`<span class="mut">· ${esc(p.dueno)}</span>`:''}</div>
       ${p.sec==='prev' ? `<div class="small"><span class="mut">Pagado</span> <b>${fmt(p.pagado)}</b> · <span class="mut">pendiente</span> <b style="color:var(--gd)">${fmt(p.pendiente)}</b>${p.entrega?` · entrega ${esc(p.entrega)}`:''}</div><div class="track"><i style="width:${p.compra?Math.min(100,p.pagado/p.compra*100):0}%;background:var(--gr)"></i></div>`
         : (p.hipMes>0||p.hipSaldo>0) ? `<div class="small"><span class="mut">Hipoteca</span> <b>${fmt(p.hipMes)}</b>/mes · <span class="mut">debes al banco</span> <b style="color:var(--err)">${fmt(p.hipSaldo)}</b></div>` : '<div class="small mut">Sin hipoteca</div>'}
+      ${faltan(p).length?`<div class="small" style="color:#7A5C16;background:var(--gdd);border-radius:8px;padding:6px 8px">⚠ Falta: ${esc(faltan(p).join(', '))}</div>`:''}
     </button>`).join('') || '<div class="card mut">No hay propiedades en este filtro.</div>'}
     <div class="small mut" style="text-align:center">Se lee y guarda en tu hoja PATRIMONIO. Cada mes, a la deuda con el banco se le resta la mensualidad de la hipoteca.</div>`;
   $('#pl').querySelectorAll('[data-pf]').forEach(b=>b.onclick=()=>{ S.patFiltro=b.dataset.pf; vPatrimonio(); });
+  const pfa=$('#pfalt'); if(pfa) pfa.onclick=()=>{ S.patFiltro='llenar'; vPatrimonio(); };
+  if (filtro==='llenar' && !totFalt) { S.patFiltro='todas'; }
   $('#pl').querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>editarPropiedad(L.find(p=>p.row===+b.dataset.p)));
 }
 function editarPropiedad(p){
@@ -1603,7 +1620,9 @@ function editarPropiedad(p){
     <div class="row"><button class="chip" data-x aria-label="Cerrar" style="width:44px;height:44px;padding:0;display:flex;align-items:center;justify-content:center">${ic('x',20,2)}</button><h2 style="font-size:16px;text-align:center">${esc(p.nombre)}</h2><span style="width:44px"></span></div>
     ${p.sec!=='prev'?`<div class="grid2"><div class="tile"><span class="l">Valor actual</span><span class="v num">${fmtM(p.valor)}</span></div><div class="tile"><span class="l">${plusv!=null?'Ganancia vs compra':'Renta neta al mes'}</span><span class="v num" style="color:${plusv==null||plusv>=0?'#2E6B47':'var(--err)'}">${plusv!=null?fmtM(plusv):fmt(p.neto)}</span></div></div>`:''}
     ${p.link?`<a class="btn sm ghost" href="${esc(p.link)}" target="_blank" rel="noopener" style="display:flex;align-items:center;justify-content:center;text-decoration:none">Ver link de referencia</a>`:''}
-    ${camp.map(([c,k,l,t])=>`<label class="f">${p.sec==='viv'&&k==='renta'?'Columna G de tu Excel (en vivienda la usas para la hipoteca)':l}${p.f[k]?' <span style="font-size:11px">(se calcula en tu Excel)</span>':''}<input class="in" data-k="${k}" ${t==='num'?'inputmode="decimal"':''} value="${esc(t==='num'?(p[k]||''):p[k])}" ${p.f[k]?'disabled':''}></label>`).join('')}
+    ${faltan(p).length?`<div class="warn small">⚠ Te falta llenar: <b>${esc(faltan(p).join(', '))}</b>. Si algo no aplica, escribe N/A.</div>`:''}
+    ${camp.map(([c,k,l,t])=>{ const fal = (REQ[p.sec]||[]).includes(k) && vacio(p,k) || (k==='hipMes' && p.hipSaldo>0 && !(p.hipMes>0)) || (k==='hipSaldo' && p.hipMes>0 && !(p.hipSaldo>0));
+      return `<label class="f" style="${fal?'color:#7A5C16;font-weight:600':''}">${fal?'⚠ ':''}${p.sec==='viv'&&k==='renta'?'Columna G de tu Excel (en vivienda la usas para la hipoteca)':l}${p.f[k]?' <span style="font-size:11px">(se calcula en tu Excel)</span>':''}<input class="in" data-k="${k}" ${t==='num'?'inputmode="decimal"':'type="text"'} value="${esc(p.raw&&/^n\/?a$/i.test(p.raw[k]||'')?p.raw[k]:(t==='num'?(p[k]||''):p[k]))}" ${p.f[k]?'disabled':''} ${fal?'placeholder="Falta llenar" style="border-color:var(--gd);background:#FFFCF4"':''}></label>`; }).join('')}
     <div id="pmsg"></div>
     <button class="btn" id="pok">Guardar en mi Excel</button>
   </div>`;
@@ -1611,12 +1630,12 @@ function editarPropiedad(p){
   $('#pok',sh).onclick=async()=>{
     const b=$('#pok',sh); b.disabled=true; b.textContent='Guardando…';
     try {
-      for (const [c,k,,t] of camp) { if (p.f[k]) continue; const el=sh.querySelector(`[data-k="${k}"]`); const raw = el.value.trim(); const v = t==='num' ? (raw===''?'':num(raw.replace(/,/g,''))) : txtCel(raw);
-        const antes = t==='num' ? (p[k]||'') : (p[k]||''); if (String(v) === String(antes)) continue;
+      for (const [c,k,,t] of camp) { if (p.f[k]) continue; const el=sh.querySelector(`[data-k="${k}"]`); const raw = el.value.trim(); const na = /^n\/?a$/i.test(raw); const v = na ? 'N/A' : t==='num' ? (raw===''?'':num(raw.replace(/,/g,''))) : txtCel(raw);
+        const antes = p.raw && /^n\/?a$/i.test(p.raw[k]||'') ? 'N/A' : (p[k]||''); if (String(v) === String(antes)) continue;
         if (!DEMO) await patchRange(HP, `${c}${p.row}:${c}${p.row}`, [[v]]);
         if (k==='hipSaldo' && !DEMO) { const hoy=new Date(); await patchRange(HP, `V${p.row}:V${p.row}`, [[toSerial(new Date(hoy.getFullYear(),hoy.getMonth(),1))]]); }
-        p[k] = t==='num' ? (v===''?0:v) : raw; }
-      close(); toast('✓ Guardado en tu Excel'); S.patri = null; loadAll().catch(()=>{}); vPatrimonio();
+        p[k] = t==='num' ? (v===''||v==='N/A'?0:v) : raw; if (p.raw) p.raw[k] = String(v); }
+      close(); toast('✓ Guardado en tu Excel'); loadAll().catch(()=>{}); vPatrimonio();
     } catch(e) { b.disabled=false; b.textContent='Guardar en mi Excel'; $('#pmsg',sh).innerHTML=`<div class="warn" style="color:var(--err)">${esc(e.message)}</div>`; }
   };
 }
