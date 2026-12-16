@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="es-MX">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Road to Monopoly · RTM</title>
+<meta name="theme-color" content="#f3eee4">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="RTM">
+<meta name="robots" content="noindex,nofollow">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="app.css">
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<div id="app">
+  <aside id="side">
+    <div class="brand" data-go="inicio"><div class="logo" id="logoSlot">RTM</div><div><div class="bn">Road to Monopoly</div><div class="tag">OWN ASSETS. BUILD LEGACY.</div></div></div>
+    <nav id="nav"></nav>
+    <div class="side-foot" id="sideFoot"></div>
+  </aside>
+  <div id="mainwrap">
+    <header id="top">
+      <div class="brand m" data-go="inicio"><div class="logo sm" id="logoSlotM">RTM</div></div>
+      <div class="search"><input id="q" type="search" placeholder="Buscar cliente, teléfono, proyecto, depto…" autocomplete="off"><div id="qres" hidden></div></div>
+      <button class="btn pri" id="quick" type="button">＋ <span class="hide-s">Registrar</span></button>
+    </header>
+    <div id="banner"></div>
+    <main id="main"><div class="loading">Cargando Road to Monopoly…</div></main>
+  </div>
+  <nav id="tabs"></nav>
+</div>
+<div id="modal" hidden><div class="sheet" role="dialog" aria-modal="true"><div id="mbody"></div></div></div>
+<div id="toast" hidden></div>
+<script src="vendor/supabase.js"></script>
+<script src="config.js"></script>
+<script src="backend.js"></script>
+<script src="core.js"></script>
+<script src="ui.js"></script>
+<script src="views.js"></script>
+<script src="forms.js"></script>
+<script src="imports.js"></script>
+<script src="admin.js"></script>
+<script src="main.js"></script>
+</body>
+</html>
