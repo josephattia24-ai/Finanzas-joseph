@@ -534,4 +534,15 @@ A.projectImage = ({id}) => { if (!need('all')) return;
   const f = form('Imagen o logo del proyecto', `<label class="fl">Imagen (JPG, PNG o WebP)<input type="file" name="file" accept="image/*" required></label><p class="mut sm">Se muestra en la tarjeta y la ficha del proyecto. Desde el iPhone puedes elegirla de tus fotos.</p>`, RTM.projName(id), 'Subir');
   onSubmit(f, async () => { const file = f.querySelector('[name=file]').files[0]; if (!file) throw new Error('Elige una imagen'); if (!/^image\//.test(file.type)) throw new Error('Debe ser una imagen');
     const a = await S.assets.upload(file); await RTM.patch('projects', id, {imageAssetId:a.id, imageUrl:'/_blob/'+a.id}, 'Imagen del proyecto'); done('Imagen actualizada'); }); };
+
+A.deleteUnit = async ({id}) => { if (S.role !== 'admin') return RTM.toast('Solo un administrador puede eliminar unidades.');
+  const u = RTM.get('units', id); if (!u) return; const D = RTM.D(); const ds = D.dealsByUnit.get(id) || [];
+  if (ds.length) return RTM.confirmBox('No se puede eliminar', `${esc(u.code)} tiene ${ds.length} operación(es) registradas (aunque estén canceladas). Para no perder el historial, márcala como <b>No disponible</b> en Editar.`, 'Entendido').then(()=>{});
+  const docs = D.docsFor('unit', id).length;
+  if (!await RTM.confirmBox('Eliminar unidad', `Se eliminará <b>${esc(u.code)}</b> del inventario de ${esc(RTM.projName(u.projectId))}${docs?` (sus ${docs} archivo(s) quedan guardados en Documentos)`:''}. Esta acción no se puede deshacer desde la app.`, 'Eliminar', true)) return;
+  const p = RTM.get('projects', u.projectId);
+  if (p && (p.blocks||[]).some(b => (b.unitIds||[]).includes(id))) await RTM.patch('projects', p.id, {blocks: p.blocks.map(b => ({...b, unitIds:(b.unitIds||[]).filter(x => x !== id)}))}, `Unidad ${u.code} quitada del paquete`);
+  await S.db.doc('units/'+id).delete();
+  await RTM.audit('units', id, 'eliminar', `Unidad ${u.code} eliminada`);
+  RTM.toast(`${u.code} eliminada`); RTM.go('proyecto-'+u.projectId); };
 })();
