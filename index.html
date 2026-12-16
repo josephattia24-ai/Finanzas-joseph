@@ -172,15 +172,30 @@ async function token(){
 }
 
 /* ===== Microsoft Graph / Excel ===== */
+const esperar = ms => new Promise(r=>setTimeout(r,ms));
+const XL = { activos:0, cola:[] };
+async function turnoXL(){ if (XL.activos < 2) { XL.activos++; return; } await new Promise(r=>XL.cola.push(r)); XL.activos++; }
+function soltarXL(){ XL.activos--; const n = XL.cola.shift(); if (n) n(); }
+const errTemporal = (st, msg) => [429,500,502,503,504].includes(st) || /problem completing|no se pudo completar|ServiceUnavailable|throttl|EditModeCannotAcquireLock|try again|vuelva a intentar|timeout/i.test(msg||'');
 async function g(path, opts={}){
-  const t = await token();
-  if (!t) { await login(ls.get('hint') ? 'none' : undefined); throw new Error('Redirigiendo…'); }
-  const r = await fetch(path.startsWith('http') ? path : G+path, { ...opts, headers:{ Authorization:'Bearer '+t, 'Content-Type':'application/json', ...(opts.headers||{}) } });
-  if (r.status === 401) { ls.del('tok'); await login(ls.get('hint') ? 'none' : undefined); throw new Error('Redirigiendo…'); }
-  if (r.status === 204) return null;
-  const j = await r.json().catch(()=>({}));
-  if (!r.ok) throw new Error((j.error && j.error.message) || ('Error ' + r.status));
-  return j;
+  const esXL = /\/workbook\//.test(path); const metodo = (opts.method||'GET').toUpperCase();
+  if (esXL) await turnoXL();
+  try {
+    for (let intento=0; ; intento++) {
+      const t = await token();
+      if (!t) { await login(ls.get('hint') ? 'none' : undefined); throw new Error('Redirigiendo…'); }
+      const r = await fetch(path.startsWith('http') ? path : G+path, { ...opts, headers:{ Authorization:'Bearer '+t, 'Content-Type':'application/json', ...(opts.headers||{}) } });
+      if (r.status === 401) { ls.del('tok'); await login(ls.get('hint') ? 'none' : undefined); throw new Error('Redirigiendo…'); }
+      if (r.status === 204) return null;
+      const j = await r.json().catch(()=>({}));
+      if (r.ok) return j;
+      const msg = (j.error && j.error.message) || ('Error ' + r.status);
+      // POST (insertar filas, crear hojas) solo se reintenta si Excel no la procesó (429/503)
+      const puede = errTemporal(r.status, msg) && (metodo !== 'POST' || [429,503].includes(r.status));
+      if (!puede || intento >= 4) throw new Error(/problem completing|no se pudo completar/i.test(msg) ? 'Excel está ocupado en este momento. Intenta de nuevo en un minuto.' : msg);
+      const ra = +(r.headers.get('Retry-After')||0); await esperar(ra ? ra*1000 : [1500,3000,6000,10000][intento]);
+    }
+  } finally { if (esXL) soltarXL(); }
 }
 const wb = () => `/me/drive/items/${S.file.id}/workbook`;
 const ws = name => `${wb()}/worksheets('${encodeURIComponent(name.replace(/'/g,"''"))}')`;
@@ -830,7 +845,7 @@ function vHome(){
     const n = (S.props||[]).reduce((a,p)=>a+faltan(p).length,0); if (!n || S.view!=='home' || $('#pendav')) return; const col=$('.cols .col'); if(!col) return;
     col.insertAdjacentHTML('afterbegin', `<button class="card row" id="pendav" style="width:100%;margin-bottom:12px;border-color:#E6D3A3;background:var(--gdd);cursor:pointer;text-align:left"><span><b>⚠ Te faltan ${n} datos por llenar</b><br><span class="small mut">En tus propiedades · toca para llenarlos todos de jalón</span></span><span class="gd" style="font-weight:700">›</span></button>`);
     $('#pendav').onclick=()=>{ S.view='llenar'; render(); scrollTo(0,0); }; })();
-  appCfg().then(async()=>{ if (Date.now()-(S.ultSyncDeu||0) > 60000) { S.ultSyncDeu=Date.now(); const n = await aplicarCambiosDeudas().catch(()=>0); if (n) toast(`Tu asistente actualizó ${n} deuda${n>1?'s':''}`); if (asistRef()) deudasLeer().then(L=>{ S.deudas=L; return espejoDeudas(L); }).catch(()=>{});
+  appCfg().then(async()=>{ await esperar(1500); if (Date.now()-(S.ultSyncDeu||0) > 60000) { S.ultSyncDeu=Date.now(); const n = await aplicarCambiosDeudas().catch(()=>0); if (n) toast(`Tu asistente actualizó ${n} deuda${n>1?'s':''}`); if (asistRef()) deudasLeer().then(L=>{ S.deudas=L; return espejoDeudas(L); }).catch(()=>{});
     const ns = await aplicarCambiosSobres().catch(()=>0); if (ns) toast(`Tu asistente movió ${ns} cosa${ns>1?'s':''} en los sobres`);
     if (asistRef()) sobresConMovs().then(L=>{ S.sobres=L; return espejoSobres(L); }).catch(()=>{}); } }).catch(()=>{});
   appCfg().then(async()=>{ const n = await aplicarCapturas().catch(()=>0); if (n) { toast(`✓ Tu asistente registró ${n} movimiento${n>1?'s':''} en tu Excel`); if (S.view==='home' && !document.querySelector('.sheet')) { render(); return null; } } return capPendientes(); }).then(p=>{ if(!p||!p.length||S.view!=='home') return; const col=$('.cols .col'); if(!col||$('#capav')) return;
@@ -1179,24 +1194,23 @@ function catParecida(desc, tipo){
     const rs = String(r.desc||'').split(/\s+/).filter(w=>w.length>=5).map(raiz); if (ws.some(w=>rs.includes(w))) cnt.set(r.cat,(cnt.get(r.cat)||0)+1); }
   return [...cnt.entries()].sort((a,b)=>b[1]-a[1])[0]?.[0] || '';
 }
-async function aplicarCapturas(){
-  const ref = asistRef(); if (!ref || ls.get('asist') || S.aplicandoCap) return 0;
-  S.aplicandoCap = true;
-  try {
+async function aplicarCapturas(){ return conCandado(async ref => {
+  {
     let cap; try { cap = await capLeer(ref); } catch(e) { return 0; }
     const pend = cap.data.items.filter(x=>x.estado==='pendiente' && !x.dup && !x.error);
     if (!pend.length) return 0;
     const res = {}; await Promise.all(MESES.map((_,i)=>loadMonth(i).catch(()=>{})));
     for (const x of pend) {
       try { const r = await guardar({ tipo:x.tipo, fecha:isoDate(x.fecha), cat: x.cat || catParecida(x.desc, x.tipo) || '', desc: x.nota ? `${x.desc} (${x.nota})` : x.desc, cuenta:x.cuenta, monto:x.monto }, false); res[x.id] = r.dup ? 'dup' : 'ok'; }
-      catch(e) { res[x.id] = 'err:' + e.message; }
+      catch(e) { if (/ocupado|Redirigiendo/.test(e.message)) break; res[x.id] = 'err:' + e.message; }
+      const r = res[x.id]; if (!r) continue;
+      await capGuardar(ref, D => { const it = D.items.find(y=>y.id===x.id); if (!it) return;
+        if (r === 'ok') { it.estado = 'aprobado'; it.revisado = new Date().toISOString(); } else if (r === 'dup') it.dup = true; else it.error = r.slice(4); });
     }
-    await capGuardar(ref, D => { for (const it of D.items) { const r = res[it.id]; if (!r) continue;
-      if (r === 'ok') { it.estado = 'aprobado'; it.revisado = new Date().toISOString(); } else if (r === 'dup') it.dup = true; else it.error = r.slice(4); } });
     const n = Object.values(res).filter(r=>r==='ok').length; if (n) { S.months = {}; await loadAll().catch(()=>{}); }
     return n;
-  } finally { S.aplicandoCap = false; }
-}
+  }
+}, d => (d.items||[]).some(x=>x.estado==='pendiente' && !x.dup && !x.error)); }
 async function capPendientes(){ const ref = asistRef(); if (!ref || ls.get('asist')) return null; try { CAP = await capLeer(ref); return CAP.data.items.filter(x=>x.estado==='pendiente'); } catch(e) { return null; } }
 async function vAprobar(){
   const ref = asistRef();
@@ -1283,20 +1297,21 @@ async function espejoDeudas(L){
   if ((data.deudaCambios||[]).length) return; // primero se aplican sus cambios
   await capGuardar(ref, D => { D.deudas = JSON.parse(nuevo); if (S.cuentas.length) D.cuentas = S.cuentas; D.cats = catsParaAsist(); D.aviso = avisoTopic(); }); S.ultEspejo = nuevo;
 }
-async function aplicarCambiosDeudas(){
-  const ref = asistRef(); if (!ref || ls.get('asist')) return 0;
+async function aplicarCambiosDeudas(){ return conCandado(async ref => {
   let cap; try { cap = await capLeer(ref); } catch(e) { return 0; }
   const pend = cap.data.deudaCambios || []; if (!pend.length) return 0;
-  let L = await deudasLeer(); const tmpRow = {}; const hechos = [];
+  let L = await deudasLeer(); const tmpRow = { ...(cap.data.tmpRows||{}) }; let n = 0;
   for (const c of pend) {
-    const row = c.row || tmpRow[c.tmp] || null;
+    let row = c.row || tmpRow[c.tmp] || null;
+    if (!row && c.tmp && c.data) { const igual = L.find(x=>norm(x.nombre)===norm(c.data.nombre)); if (igual) row = igual.row; }
     if (c.tipo === 'borrar') { if (row) { await deudaBorrar({ row }); L = L.filter(x=>x.row!==row); } }
-    else { const d = { ...c.data, row }; delete d.tmp; await deudaGuardar(d, L); if (!row && c.tmp) tmpRow[c.tmp] = d.row; const i = L.findIndex(x=>x.row===d.row); if (i>=0) L[i] = d; else L.push(d); }
-    hechos.push(c.id);
+    else { const d = { ...c.data, row }; delete d.tmp; await deudaGuardar(d, L); if (c.tmp) tmpRow[c.tmp] = d.row; const i = L.findIndex(x=>x.row===d.row); if (i>=0) L[i] = d; else L.push(d); }
+    await capGuardar(ref, D => { D.deudaCambios = (D.deudaCambios||[]).filter(x=>x.id!==c.id); D.tmpRows = { ...(D.tmpRows||{}), ...tmpRow }; if (D.lock && D.lock.dev===DEV) D.lock.hasta = Date.now()+120000; });
+    n++;
   }
-  await capGuardar(ref, D => { D.deudaCambios = (D.deudaCambios||[]).filter(c=>!hechos.includes(c.id)); if (!D.deudaCambios.length) D.deudas = espejo(L); });
-  S.ultEspejo = null; return hechos.length;
-}
+  await capGuardar(ref, D => { if (!(D.deudaCambios||[]).length) D.deudas = espejo(L); });
+  S.ultEspejo = null; return n;
+}, d => (d.deudaCambios||[]).length > 0); }
 function htmlDeudas(L, asist){
   const tot = mon => L.filter(d=>d.moneda===mon).reduce((a,d)=>a+d.monto,0);
   const tMX = tot('MXN'), tUS = tot('USD');
@@ -1485,6 +1500,19 @@ async function sobresConMovs(){
   for (const x of L) x.movs = M.filter(m=>norm(m.sobre)===norm(x.nombre)).sort((a,b)=>(b.fecha||0)-(a.fecha||0)||b.row-a.row).slice(0,30).map(m=>({ ...m, fecha:(m.fecha instanceof Date ? m.fecha : new Date(m.fecha)).toISOString() }));
   return L;
 }
+const DEV = ls.get('devId') || (()=>{ const d = rnd(8); ls.set('devId', d); return d; })();
+async function conCandado(fn, hay){
+  const ref = asistRef(); if (!ref || ls.get('asist')) return 0;
+  if (S.sincronizando) return 0; S.sincronizando = true;
+  try {
+    if (hay) { let d; try { d = (await capLeer(ref)).data; } catch(e) { return 0; } if (!hay(d)) return 0; }
+    let ok = false;
+    await capGuardar(ref, D => { const l = D.lock; if (l && l.dev !== DEV && l.hasta > Date.now()) { ok = false; return; } D.lock = { dev:DEV, hasta: Date.now() + 120000 }; ok = true; });
+    if (!ok) return 0;
+    try { return await fn(ref); }
+    finally { await capGuardar(ref, D => { if (D.lock && D.lock.dev === DEV) delete D.lock; }).catch(()=>{}); }
+  } finally { S.sincronizando = false; }
+}
 const espejoSob = L => L.map(x=>({ row:x.row||null, tmp:x.tmp||null, nombre:x.nombre, hay:x.hay, debe:x.debe, notas:x.notas, movs:(x.movs||[]).slice(0,10) }));
 async function espejoSobres(L){
   const ref = asistRef(); if (!ref || ls.get('asist')) return;
@@ -1493,25 +1521,26 @@ async function espejoSobres(L){
   if (JSON.stringify(data.sobres||null) !== nuevo) await capGuardar(ref, D => { D.sobres = JSON.parse(nuevo); });
   S.ultEspejoSob = nuevo;
 }
-async function aplicarCambiosSobres(){
-  const ref = asistRef(); if (!ref || ls.get('asist')) return 0;
+async function aplicarCambiosSobres(){ return conCandado(async ref => {
   let cap; try { cap = await capLeer(ref); } catch(e) { return 0; }
   const pend = cap.data.sobreCambios || []; if (!pend.length) return 0;
-  let L = await sobresLeer(); await smvLeer(); const tmpRow = {}; const hechos = [];
+  let L = await sobresLeer(); await smvLeer(); const tmpRow = { ...(cap.data.tmpRows||{}) }; let n = 0;
   for (const c of pend) {
-    const row = c.row || tmpRow[c.tmp] || null; const cur = row ? L.find(y=>y.row===row) : null;
-    const quien = 'Asistente'; const f = c.fecha ? new Date(c.fecha) : new Date();
+    let row = c.row || tmpRow[c.tmp] || null;
+    if (!row && c.tmp && c.data) { const igual = L.find(y=>norm(y.nombre)===norm(c.data.nombre)); if (igual) row = igual.row; }
+    const cur = row ? L.find(y=>y.row===row) : null; const quien = 'Asistente'; const f = c.fecha ? new Date(c.fecha) : new Date();
     if (c.tipo === 'borrar') { if (cur) { await sobreBorrar(cur); L = L.filter(y=>y.row!==row); } }
     else if (c.tipo === 'mov') { if (cur) { cur.hay = +(cur.hay + c.delta).toFixed(2); await sobreGuardar(cur, L); await smvAgregar({ fecha:f, sobre:cur.nombre, tipo:c.delta>0?'Entrada':'Salida', monto:Math.abs(c.delta), nota:c.nota||'', por:quien, queda:cur.hay }); } }
-    else { const nx = { ...(cur||{}), ...c.data, row }; delete nx.tmp; delete nx.movs; await sobreGuardar(nx, L); if (!row && c.tmp) tmpRow[c.tmp] = nx.row;
+    else { const nx = { ...(cur||{}), ...c.data, row }; delete nx.tmp; delete nx.movs; await sobreGuardar(nx, L); if (c.tmp) tmpRow[c.tmp] = nx.row;
       if (!cur) { L.push(nx); if (nx.hay) await smvAgregar({ fecha:f, sobre:nx.nombre, tipo:'Entrada', monto:nx.hay, nota:'Sobre nuevo', por:quien, queda:nx.hay }); }
       else { if (Math.abs(nx.hay-cur.hay)>=0.01) await smvAgregar({ fecha:f, sobre:nx.nombre, tipo:'Ajuste', monto:nx.hay, nota:`Corregido a mano (antes ${fmt(cur.hay)})`, por:quien, queda:nx.hay }); Object.assign(cur, nx); } }
-    hechos.push(c.id);
+    await capGuardar(ref, D => { D.sobreCambios = (D.sobreCambios||[]).filter(x=>x.id!==c.id); D.tmpRows = { ...(D.tmpRows||{}), ...tmpRow }; if (D.lock && D.lock.dev===DEV) D.lock.hasta = Date.now()+120000; });
+    n++;
   }
   const L2 = await sobresConMovs().catch(()=>L);
-  await capGuardar(ref, D => { D.sobreCambios = (D.sobreCambios||[]).filter(c=>!hechos.includes(c.id)); if (!D.sobreCambios.length) D.sobres = espejoSob(L2); });
-  S.ultEspejoSob = null; return hechos.length;
-}
+  await capGuardar(ref, D => { if (!(D.sobreCambios||[]).length) D.sobres = espejoSob(L2); });
+  S.ultEspejoSob = null; return n;
+}, d => (d.sobreCambios||[]).length > 0); }
 function opsSobAsist(ref, getCap, setCap, despues){
   const push = (c, local) => capGuardar(ref, D => { D.sobreCambios = D.sobreCambios||[]; D.sobres = D.sobres||[]; D.sobreCambios.push({ id:rnd(9), por:S.me?(S.me.mail||''):'', fecha:new Date().toISOString(), ...c }); local(D); }).then(d=>{ setCap(d); return d; });
   const idx = (D, x) => D.sobres.findIndex(y=>(x.row && y.row===x.row) || (x.tmp && y.tmp===x.tmp));
@@ -2034,7 +2063,7 @@ async function refrescarSilencioso(){
     if ((huella() !== antes || nd) && !document.querySelector('.sheet')) { const y = scrollY; render(); scrollTo(0, y); } } catch(e) {}
   REFRESCANDO = false;
 }
-setInterval(refrescarSilencioso, 45000);
+setInterval(refrescarSilencioso, 90000);
 boot();
 </script>
 </body>
