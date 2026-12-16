@@ -1576,6 +1576,53 @@ function faltan(p){
   return out;
 }
 const SEC_TXT = { rent:'Rentadas', desoc:'Desocupadas', noent:'Desocupadas y aún no entregadas', prev:'En preventa', viv:'Vivienda propia' };
+
+/* --- Agregar / borrar propiedades en la hoja PATRIMONIO --- */
+async function patLeerTodo(){ const r = await g(`${ws(HP)}/range(address='A1:V80')?$select=values,formulas`); return { V:r.values, F:r.formulas }; }
+const filaInsertar = r => g(`${ws(HP)}/range(address='${r}:${r}')/insert`, { method:'POST', body:JSON.stringify({ shift:'Down' }) });
+const filaBorrar = r => g(`${ws(HP)}/range(address='${r}:${r}')/delete`, { method:'POST', body:JSON.stringify({ shift:'Up' }) });
+function tablaHip(V,F){
+  let h=-1, t=-1; for (let i=0;i<V.length;i++){ const a=norm(V[i][0]); if (h<0 && a==='hipotecas') h=i; if (h>=0 && /^total de pr(o)?piedades hipotecad/.test(a)) { t=i; break; } }
+  if (h<0 || t<0) return null; const items=[];
+  for (let i=h+1;i<t;i++){ const m = /=\$?[A-Z]{1,2}\$?(\d+)/i.exec(String(F[i][4]||'')) || /=\$?[A-Z]{1,2}\$?(\d+)/i.exec(String(F[i][3]||'')); items.push({ row:i+1, ref: m ? +m[1] : null }); }
+  return { hRow:h+1, tRow:t+1, items };
+}
+function celdaTotDesoc(V,F){ for (let i=30;i<V.length;i++) { const c = V[i].findIndex(x=>norm(x)==='desocupados'); if (c>=0 && String(F[i][c+2]||'').startsWith('=')) return { row:i+1, col:String.fromCharCode(65+c+2) }; } return null; }
+async function arreglarTotDesoc(){
+  const { V, F } = await patLeerTodo(); const cel = celdaTotDesoc(V,F); if (!cel) return;
+  const L = await propiedadesLeer(); const rows = L.filter(p=>p.sec==='desoc').map(p=>p.row);
+  await g(`${ws(HP)}/range(address='${cel.col}${cel.row}')`, { method:'PATCH', body:JSON.stringify({ formulas:[[ rows.length ? `=SUM(D${Math.min(...rows)}:D${Math.max(...rows)})` : '0' ]] }) });
+}
+async function asegurarEnTablaHip(row, nombre){
+  const { V, F } = await patLeerTodo(); const tb = tablaHip(V,F); if (!tb || tb.items.some(x=>x.ref===row)) return;
+  const r = tb.items.length ? tb.items[tb.items.length-1].row : tb.tRow; await filaInsertar(r);
+  await g(`${ws(HP)}/range(address='A${r}:E${r}')`, { method:'PATCH', body:JSON.stringify({ formulas:[[ txtCel(nombre), '', '', `=M${row}`, `=O${row}` ]] }) });
+}
+function filaValores(sec, row, d){
+  const n = k => d[k]===''||d[k]==null ? '' : d[k], t = k => txtCel(d[k]||'');
+  if (sec==='prev') return { rango:`A${row}:H${row}`, f:[[ t('nombre'), '', n('mt2'), n('compra'), `=IFERROR(D${row}/C${row},"")`, n('pagado'), n('pendiente'), t('entrega') ]], u:t('estac') };
+  return { rango:`A${row}:T${row}`, f:[[ t('nombre'), '', n('mt2'), n('valor'), `=IFERROR(D${row}/C${row},"")`, t('link'), n('renta'), `=N(G${row})-N(T${row})`, t('estado'), `=N(G${row})*12`, `=N(H${row})*12`, `=IFERROR(K${row}/D${row},"")`, n('hipMes'), t('hipTiempo'), n('hipSaldo'), t('escritura'), t('dueno'), n('compra'), n('predial'), n('mantto') ]], u:t('estac') };
+}
+async function agregarPropiedad(sec, d){
+  const L = await propiedadesLeer(); const rows = L.filter(p=>p.sec===sec).map(p=>p.row); let r;
+  if (rows.length) r = Math.max(...rows);
+  else { const { V } = await patLeerTodo(); const h = V.findIndex(x=>seccionDe(x[0])===sec); if (h<0) throw new Error('No encontré esa sección en tu hoja PATRIMONIO.'); r = h+2; }
+  await filaInsertar(r);
+  const fv = filaValores(sec, r, d);
+  await g(`${ws(HP)}/range(address='${fv.rango}')`, { method:'PATCH', body:JSON.stringify({ formulas:fv.f }) });
+  if (fv.u) await patchRange(HP, `U${r}:U${r}`, [[fv.u]]);
+  if (sec!=='prev' && (d.hipMes>0 || d.hipSaldo>0)) { const hoy=new Date(); await patchRange(HP, `V${r}:V${r}`, [[toSerial(new Date(hoy.getFullYear(),hoy.getMonth(),1))]]); await asegurarEnTablaHip(r, d.nombre); }
+  if (sec==='desoc') await arreglarTotDesoc();
+  return r;
+}
+async function borrarPropiedad(p){
+  { const { V, F } = await patLeerTodo(); const tb = tablaHip(V,F); if (tb) for (const it of tb.items.filter(x=>x.ref===p.row).sort((a,b)=>b.row-a.row)) await filaBorrar(it.row); }
+  const eraDesoc = p.sec==='desoc';
+  if (eraDesoc) { const { V, F } = await patLeerTodo(); const cel = celdaTotDesoc(V,F); if (cel) await g(`${ws(HP)}/range(address='${cel.col}${cel.row}')`, { method:'PATCH', body:JSON.stringify({ formulas:[['0']] }) }); }
+  await filaBorrar(p.row);
+  if (eraDesoc) await arreglarTotDesoc();
+}
+
 async function vPatrimonio(){
   const filtro = S.patFiltro || 'todas';
   shell(`<header class="top"><div><div class="eyebrow">Inmuebles</div><h1>Patrimonio</h1></div><button class="chip" id="bk">Volver</button></header>
@@ -1597,6 +1644,7 @@ async function vPatrimonio(){
      <div class="row small" style="justify-content:flex-start;gap:14px;flex-wrap:wrap"><span class="mut">Debes al banco <b style="color:var(--tx)">${HM(deuda)}</b></span><span class="mut">Hipotecas <b style="color:var(--tx)">${H(mens)}</b>/mes</span><span class="mut">Rentas <b style="color:#2E6B47">${H(renta)}</b>/mes</span></div>
      ${prev.length?`<span class="small mut">Preventa: ${prev.length} · pendiente de pagar ${H(prevPend)}</span>`:''}</div>
     ${totFalt?`<button class="card row" id="pfalt" style="width:100%;cursor:pointer;text-align:left;border-color:#E6D3A3;background:var(--gdd)"><span><b>⚠ Te faltan ${totFalt} datos por llenar</b><br><span class="small mut">En ${L.filter(p=>faltan(p).length).length} propiedades · toca para verlas</span></span><span class="gd" style="font-weight:700">›</span></button>`:'<div class="card small" style="color:#2E6B47;border-color:#CFE3D6;background:#F4FAF6">✓ Todas tus propiedades tienen sus datos completos</div>'}
+    <button class="btn" id="np">+ Agregar propiedad</button>
     <div class="chips">${[...(totFalt?[['llenar','⚠ Por llenar']]:[]),['todas','Todas'],['rent','Rentadas'],['desoc','Desocupadas'],['hip','Con hipoteca'],['prev','Preventa'],['viv','Vivienda']].map(([k,l])=>`<button class="chip ${filtro===k?'on':''}" data-pf="${k}">${l}</button>`).join('')}</div>
     ${lista.map(p=>`<button class="card" data-p="${p.row}" style="display:flex;flex-direction:column;gap:6px;text-align:left;width:100%;cursor:pointer">
       <div class="row" style="width:100%"><b style="font-size:15px;min-width:0">${esc(p.nombre)}</b><b class="num" style="font-size:16px;white-space:nowrap">${HM(p.sec==='prev'?p.compra:p.valor)}</b></div>
@@ -1608,32 +1656,45 @@ async function vPatrimonio(){
     <div class="small mut" style="text-align:center">Se lee y guarda en tu hoja PATRIMONIO. Cada mes, a la deuda con el banco se le resta la mensualidad de la hipoteca.</div>`;
   $('#pl').querySelectorAll('[data-pf]').forEach(b=>b.onclick=()=>{ S.patFiltro=b.dataset.pf; vPatrimonio(); });
   const pfa=$('#pfalt'); if(pfa) pfa.onclick=()=>{ S.patFiltro='llenar'; vPatrimonio(); };
+  $('#np').onclick=()=>editarPropiedad({ row:null, sec:'rent', f:{}, raw:{}, nombre:'', estado:'OCUPADO' });
   if (filtro==='llenar' && !totFalt) { S.patFiltro='todas'; }
   $('#pl').querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>editarPropiedad(L.find(p=>p.row===+b.dataset.p)));
 }
 function editarPropiedad(p){
+  const nueva = !p.row;
   const camp = p.sec==='prev' ? P_PREVENTA : P_CAMPOS;
   const sh=document.createElement('div'); sh.className='sheet'; document.body.appendChild(sh);
   const close=()=>sh.remove(); sh.onclick=e=>{ if(e.target===sh) close(); };
   const plusv = p.sec!=='prev' && p.compra && p.valor ? p.valor - p.compra : null;
   sh.innerHTML = `<div class="panel" role="dialog" aria-label="Propiedad">
-    <div class="row"><button class="chip" data-x aria-label="Cerrar" style="width:44px;height:44px;padding:0;display:flex;align-items:center;justify-content:center">${ic('x',20,2)}</button><h2 style="font-size:16px;text-align:center">${esc(p.nombre)}</h2><span style="width:44px"></span></div>
-    ${p.sec!=='prev'?`<div class="grid2"><div class="tile"><span class="l">Valor actual</span><span class="v num">${fmtM(p.valor)}</span></div><div class="tile"><span class="l">${plusv!=null?'Ganancia vs compra':'Renta neta al mes'}</span><span class="v num" style="color:${plusv==null||plusv>=0?'#2E6B47':'var(--err)'}">${plusv!=null?fmtM(plusv):fmt(p.neto)}</span></div></div>`:''}
+    <div class="row"><button class="chip" data-x aria-label="Cerrar" style="width:44px;height:44px;padding:0;display:flex;align-items:center;justify-content:center">${ic('x',20,2)}</button><h2 style="font-size:16px;text-align:center">${nueva?'Nueva propiedad':esc(p.nombre)}</h2><span style="width:44px"></span></div>
+    ${nueva?`<label class="f">¿Qué tipo es?<select class="in" id="psec">${Object.entries(SEC_TXT).map(([k,l])=>`<option value="${k}" ${k===p.sec?'selected':''}>${l}</option>`).join('')}</select></label>`:''}
+    ${!nueva&&p.sec!=='prev'?`<div class="grid2"><div class="tile"><span class="l">Valor actual</span><span class="v num">${fmtM(p.valor)}</span></div><div class="tile"><span class="l">${plusv!=null?'Ganancia vs compra':'Renta neta al mes'}</span><span class="v num" style="color:${plusv==null||plusv>=0?'#2E6B47':'var(--err)'}">${plusv!=null?fmtM(plusv):fmt(p.neto)}</span></div></div>`:''}
     ${p.link?`<a class="btn sm ghost" href="${esc(p.link)}" target="_blank" rel="noopener" style="display:flex;align-items:center;justify-content:center;text-decoration:none">Ver link de referencia</a>`:''}
-    ${faltan(p).length?`<div class="warn small">⚠ Te falta llenar: <b>${esc(faltan(p).join(', '))}</b>. Si algo no aplica, escribe N/A.</div>`:''}
+    ${!nueva&&faltan(p).length?`<div class="warn small">⚠ Te falta llenar: <b>${esc(faltan(p).join(', '))}</b>. Si algo no aplica, escribe N/A.</div>`:''}
     ${camp.map(([c,k,l,t])=>{ const fal = (REQ[p.sec]||[]).includes(k) && vacio(p,k) || (k==='hipMes' && p.hipSaldo>0 && !(p.hipMes>0)) || (k==='hipSaldo' && p.hipMes>0 && !(p.hipSaldo>0));
       return `<label class="f" style="${fal?'color:#7A5C16;font-weight:600':''}">${fal?'⚠ ':''}${p.sec==='viv'&&k==='renta'?'Columna G de tu Excel (en vivienda la usas para la hipoteca)':l}${p.f[k]?' <span style="font-size:11px">(se calcula en tu Excel)</span>':''}<input class="in" data-k="${k}" ${t==='num'?'inputmode="decimal"':'type="text"'} value="${esc(p.raw&&/^n\/?a$/i.test(p.raw[k]||'')?p.raw[k]:(t==='num'?(p[k]||''):p[k]))}" ${p.f[k]?'disabled':''} ${fal?'placeholder="Falta llenar" style="border-color:var(--gd);background:#FFFCF4"':''}></label>`; }).join('')}
     <div id="pmsg"></div>
-    <button class="btn" id="pok">Guardar en mi Excel</button>
+    <button class="btn" id="pok">${nueva?'Agregar a mi Excel':'Guardar en mi Excel'}</button>
+    ${nueva?'':'<button class="btn sm ghost" id="pdel" style="border-color:#E2C3BA;color:var(--err)">Borrar propiedad</button>'}
   </div>`;
   sh.querySelector('[data-x]').onclick=close;
+  const ps=$('#psec',sh); if(ps) ps.onchange=e=>{ const vals={}; sh.querySelectorAll('[data-k]').forEach(el=>vals[el.dataset.k]=el.value); close(); editarPropiedad({ ...p, ...vals, sec:e.target.value, estado: e.target.value==='desoc'?'DESOCUPADO':(p.estado||'') }); };
+  const pd=$('#pdel',sh); if(pd) pd.onclick=async()=>{ if(!confirm(`¿Borrar ${p.nombre} de tu patrimonio? Se borra su renglón de la hoja PATRIMONIO${p.hipSaldo>0?' y su renglón en la tabla de hipotecas':''}.`)) return; pd.disabled=true;
+    try { if (!DEMO) await borrarPropiedad(p); close(); toast('Propiedad borrada'); loadAll().catch(()=>{}); vPatrimonio(); } catch(e) { pd.disabled=false; toast(e.message,true); } };
   $('#pok',sh).onclick=async()=>{
     const b=$('#pok',sh); b.disabled=true; b.textContent='Guardando…';
+    if (nueva) { const d = {}; for (const [c,k,,t] of camp) { const raw = sh.querySelector(`[data-k="${k}"]`).value.trim(); d[k] = /^n\/?a$/i.test(raw) ? 'N/A' : t==='num' ? (raw===''?'':num(raw.replace(/,/g,''))) : raw; }
+      if (!d.nombre) { b.disabled=false; b.textContent='Agregar a mi Excel'; return $('#pmsg',sh).innerHTML='<div class="warn">Escribe el nombre de la propiedad.</div>'; }
+      try { if (!DEMO) await agregarPropiedad(p.sec, d); close(); toast('✓ Propiedad agregada a tu Excel'); S.patFiltro='todas'; loadAll().catch(()=>{}); vPatrimonio(); }
+      catch(e) { b.disabled=false; b.textContent='Agregar a mi Excel'; $('#pmsg',sh).innerHTML=`<div class="warn" style="color:var(--err)">${esc(e.message)}</div>`; }
+      return; }
     try {
       for (const [c,k,,t] of camp) { if (p.f[k]) continue; const el=sh.querySelector(`[data-k="${k}"]`); const raw = el.value.trim(); const na = /^n\/?a$/i.test(raw); const v = na ? 'N/A' : t==='num' ? (raw===''?'':num(raw.replace(/,/g,''))) : txtCel(raw);
         const antes = p.raw && /^n\/?a$/i.test(p.raw[k]||'') ? 'N/A' : (p[k]||''); if (String(v) === String(antes)) continue;
         if (!DEMO) await patchRange(HP, `${c}${p.row}:${c}${p.row}`, [[v]]);
         if (k==='hipSaldo' && !DEMO) { const hoy=new Date(); await patchRange(HP, `V${p.row}:V${p.row}`, [[toSerial(new Date(hoy.getFullYear(),hoy.getMonth(),1))]]); }
+        if ((k==='hipSaldo'||k==='hipMes') && +v>0 && !DEMO && p.sec!=='prev') await asegurarEnTablaHip(p.row, p.nombre);
         p[k] = t==='num' ? (v===''||v==='N/A'?0:v) : raw; if (p.raw) p.raw[k] = String(v); }
       close(); toast('✓ Guardado en tu Excel'); loadAll().catch(()=>{}); vPatrimonio();
     } catch(e) { b.disabled=false; b.textContent='Guardar en mi Excel'; $('#pmsg',sh).innerHTML=`<div class="warn" style="color:var(--err)">${esc(e.message)}</div>`; }
