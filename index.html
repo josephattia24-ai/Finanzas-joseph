@@ -1574,7 +1574,7 @@ async function vPatrimonio(){
   catch(e) { $('#pl').innerHTML = `<div class="warn" style="color:var(--err)">${esc(e.message)}</div>`; return; }
   S.props = L;
   const act = L.filter(p=>p.sec!=='prev');
-  const valor = act.reduce((a,p)=>a+p.valor,0), deuda = act.reduce((a,p)=>a+(p.hipSaldo||0),0), mens = act.reduce((a,p)=>a+(p.hipMes||0),0), renta = act.reduce((a,p)=>a+(p.renta||0),0);
+  const valor = act.reduce((a,p)=>a+p.valor,0), deuda = act.reduce((a,p)=>a+(p.hipSaldo||0),0), mens = act.reduce((a,p)=>a+(p.hipMes||0),0), renta = act.filter(p=>p.sec==='rent').reduce((a,p)=>a+(p.renta||0),0);
   const prev = L.filter(p=>p.sec==='prev'); const prevPend = prev.reduce((a,p)=>a+(p.pendiente||0),0);
   const F = { todas:p=>true, rent:p=>p.sec==='rent', desoc:p=>p.sec==='desoc'||p.sec==='noent', hip:p=>p.hipMes>0||p.hipSaldo>0, prev:p=>p.sec==='prev', viv:p=>p.sec==='viv' };
   const lista = L.filter(F[filtro]);
@@ -1586,7 +1586,7 @@ async function vPatrimonio(){
     <div class="chips">${[['todas','Todas'],['rent','Rentadas'],['desoc','Desocupadas'],['hip','Con hipoteca'],['prev','Preventa'],['viv','Vivienda']].map(([k,l])=>`<button class="chip ${filtro===k?'on':''}" data-pf="${k}">${l}</button>`).join('')}</div>
     ${lista.map(p=>`<button class="card" data-p="${p.row}" style="display:flex;flex-direction:column;gap:6px;text-align:left;width:100%;cursor:pointer">
       <div class="row" style="width:100%"><b style="font-size:15px;min-width:0">${esc(p.nombre)}</b><b class="num" style="font-size:16px;white-space:nowrap">${HM(p.sec==='prev'?p.compra:p.valor)}</b></div>
-      <div class="row small" style="width:100%;justify-content:flex-start;gap:8px;flex-wrap:wrap">${badge(p)}${p.mt2?`<span class="mut">${p.mt2} m²</span>`:''}${p.estac?`<span class="mut">· ${esc(p.estac)} estac.</span>`:''}${p.renta?`<span class="mut">· renta ${fmt(p.renta)}</span>`:''}${p.dueno?`<span class="mut">· ${esc(p.dueno)}</span>`:''}</div>
+      <div class="row small" style="width:100%;justify-content:flex-start;gap:8px;flex-wrap:wrap">${badge(p)}${p.mt2?`<span class="mut">${p.mt2} m²</span>`:''}${p.estac?`<span class="mut">· ${esc(p.estac)} estac.</span>`:''}${p.renta&&p.sec!=='viv'?`<span class="mut">· renta ${fmt(p.renta)}</span>`:''}${p.dueno?`<span class="mut">· ${esc(p.dueno)}</span>`:''}</div>
       ${p.sec==='prev' ? `<div class="small"><span class="mut">Pagado</span> <b>${fmt(p.pagado)}</b> · <span class="mut">pendiente</span> <b style="color:var(--gd)">${fmt(p.pendiente)}</b>${p.entrega?` · entrega ${esc(p.entrega)}`:''}</div><div class="track"><i style="width:${p.compra?Math.min(100,p.pagado/p.compra*100):0}%;background:var(--gr)"></i></div>`
         : (p.hipMes>0||p.hipSaldo>0) ? `<div class="small"><span class="mut">Hipoteca</span> <b>${fmt(p.hipMes)}</b>/mes · <span class="mut">debes al banco</span> <b style="color:var(--err)">${fmt(p.hipSaldo)}</b></div>` : '<div class="small mut">Sin hipoteca</div>'}
     </button>`).join('') || '<div class="card mut">No hay propiedades en este filtro.</div>'}
@@ -1603,7 +1603,7 @@ function editarPropiedad(p){
     <div class="row"><button class="chip" data-x aria-label="Cerrar" style="width:44px;height:44px;padding:0;display:flex;align-items:center;justify-content:center">${ic('x',20,2)}</button><h2 style="font-size:16px;text-align:center">${esc(p.nombre)}</h2><span style="width:44px"></span></div>
     ${p.sec!=='prev'?`<div class="grid2"><div class="tile"><span class="l">Valor actual</span><span class="v num">${fmtM(p.valor)}</span></div><div class="tile"><span class="l">${plusv!=null?'Ganancia vs compra':'Renta neta al mes'}</span><span class="v num" style="color:${plusv==null||plusv>=0?'#2E6B47':'var(--err)'}">${plusv!=null?fmtM(plusv):fmt(p.neto)}</span></div></div>`:''}
     ${p.link?`<a class="btn sm ghost" href="${esc(p.link)}" target="_blank" rel="noopener" style="display:flex;align-items:center;justify-content:center;text-decoration:none">Ver link de referencia</a>`:''}
-    ${camp.map(([c,k,l,t])=>`<label class="f">${l}${p.f[k]?' <span style="font-size:11px">(se calcula en tu Excel)</span>':''}<input class="in" data-k="${k}" ${t==='num'?'inputmode="decimal"':''} value="${esc(t==='num'?(p[k]||''):p[k])}" ${p.f[k]?'disabled':''}></label>`).join('')}
+    ${camp.map(([c,k,l,t])=>`<label class="f">${p.sec==='viv'&&k==='renta'?'Columna G de tu Excel (en vivienda la usas para la hipoteca)':l}${p.f[k]?' <span style="font-size:11px">(se calcula en tu Excel)</span>':''}<input class="in" data-k="${k}" ${t==='num'?'inputmode="decimal"':''} value="${esc(t==='num'?(p[k]||''):p[k])}" ${p.f[k]?'disabled':''}></label>`).join('')}
     <div id="pmsg"></div>
     <button class="btn" id="pok">Guardar en mi Excel</button>
   </div>`;
