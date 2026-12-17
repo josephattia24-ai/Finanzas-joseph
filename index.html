@@ -16,7 +16,7 @@
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;background:#EDE7DC;color:var(--tx);font:15px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,system-ui,sans-serif}
 button,input,select{font:inherit;color:inherit}
-#app{max-width:480px;margin:0 auto;min-height:100vh;background:var(--bg);position:relative;padding-bottom:calc(96px + env(safe-area-inset-bottom))}
+#app{max-width:480px;margin:0 auto;min-height:100vh;min-height:100dvh;background:var(--bg);position:relative;padding-bottom:calc(96px + env(safe-area-inset-bottom))}
 .pad{padding:0 18px}
 header.top{padding:calc(14px + env(safe-area-inset-top)) 18px 6px;display:flex;justify-content:space-between;align-items:center}
 .eyebrow{font-size:12px;color:var(--mut);letter-spacing:.08em;text-transform:uppercase}
@@ -177,14 +177,28 @@ const XL = { activos:0, cola:[] };
 async function turnoXL(){ if (XL.activos < 2) { XL.activos++; return; } await new Promise(r=>XL.cola.push(r)); XL.activos++; }
 function soltarXL(){ XL.activos--; const n = XL.cola.shift(); if (n) n(); }
 const errTemporal = (st, msg) => [429,500,502,503,504].includes(st) || /problem completing|no se pudo completar|ServiceUnavailable|throttl|EditModeCannotAcquireLock|try again|vuelva a intentar|timeout/i.test(msg||'');
+/* Sesión de Excel: mantiene el archivo abierto en Microsoft, cada lectura pasa de ~10-19 s a ~0.3 s */
+const SES = { id:null, usado:0, prom:null, file:null };
+function soltarSesion(){ SES.id=null; SES.prom=null; }
+async function sesionXL(){
+  if (SES.id && SES.file===S.file.id && Date.now()-SES.usado < 4*60000) return SES.id;
+  if (!SES.prom) SES.prom = (async()=>{
+    const t = await token(); const r = await fetch(G+wb()+'/createSession', { method:'POST', headers:{ Authorization:'Bearer '+t, 'Content-Type':'application/json' }, body:JSON.stringify({ persistChanges:true }) });
+    const j = await r.json().catch(()=>({})); SES.id = r.ok ? j.id : null; SES.file = S.file.id; SES.usado = Date.now(); return SES.id;
+  })().catch(()=>{ SES.id=null; return null; }).finally(()=>{ SES.prom=null; });
+  return SES.prom;
+}
 async function g(path, opts={}){
-  const esXL = /\/workbook\//.test(path); const metodo = (opts.method||'GET').toUpperCase();
+  const esXL = /\/workbook\//.test(path) && S.file && path.includes(S.file.id); const metodo = (opts.method||'GET').toUpperCase();
   if (esXL) await turnoXL();
   try {
     for (let intento=0; ; intento++) {
       const t = await token();
       if (!t) { await login(ls.get('hint') ? 'none' : undefined); throw new Error('Redirigiendo…'); }
-      const r = await fetch(path.startsWith('http') ? path : G+path, { ...opts, headers:{ Authorization:'Bearer '+t, 'Content-Type':'application/json', ...(opts.headers||{}) } });
+      const sid = esXL ? await sesionXL() : null;
+      const r = await fetch(path.startsWith('http') ? path : G+path, { ...opts, headers:{ Authorization:'Bearer '+t, 'Content-Type':'application/json', ...(sid?{'workbook-session-id':sid}:{}), ...(opts.headers||{}) } });
+      if (sid) SES.usado = Date.now();
+      if (sid && !r.ok && [400,404,408,409,410].includes(r.status)) { const jj = await r.clone().json().catch(()=>({})); const mm = JSON.stringify(jj.error||''); if (/session/i.test(mm) && intento < 4) { soltarSesion(); continue; } }
       if (r.status === 401) { ls.del('tok'); await login(ls.get('hint') ? 'none' : undefined); throw new Error('Redirigiendo…'); }
       if (r.status === 204) return null;
       const j = await r.json().catch(()=>({}));
@@ -265,7 +279,15 @@ async function loadAll(){
   }
   S.cuentas = cts.flat().map(x=>String(x).trim()).filter(Boolean);
   const y = /(\d{4})/.exec(String(title[0][0])); S.year = y ? +y[1] : now.getFullYear();
+  guardarFoto();
 }
+/* Foto local de lo último que se vio: la app abre al instante y luego se actualiza sola */
+function guardarFoto(){ try { if (DEMO || !S.file) return; const m=new Date().getMonth(), pv=(m+11)%12; const months={}; for (const i of [m,pv]) if (S.months[i]) months[i]=S.months[i];
+  localStorage.setItem('foto', JSON.stringify({ f:S.file.id, t:Date.now(), resumen:S.resumen, patri:S.patri, tabla:S.tabla, tablaLast:S.tablaLast, cuentas:S.cuentas, year:S.year, months })); } catch(e) {} }
+function cargarFoto(){ try { const o = JSON.parse(localStorage.getItem('foto')||'null'); if (!o || !S.file || o.f!==S.file.id) return false;
+  const fix = r => { if (r.fecha) r.fecha = new Date(r.fecha); return r; };
+  for (const i in o.months) for (const T of TIPOS) o.months[i][T.k].rows.forEach(fix);
+  Object.assign(S, { resumen:o.resumen, patri:o.patri, tabla:o.tabla||[], tablaLast:o.tablaLast||1, cuentas:o.cuentas||[], year:o.year, months:o.months||{} }); return true; } catch(e) { return false; } }
 
 /* ===== Clasificación (misma lógica que tu fórmula de Excel) ===== */
 function sugerir(desc){
@@ -325,6 +347,7 @@ function shell(inner){
   $('#app').innerHTML = inner + `<nav class="tab">${tabs.map(t=> t ? `<button data-go="${t[0]}" class="${S.view===t[0]?'on':''}">${ic(t[2])}${t[1]}</button>` : `<button class="fab" data-add aria-label="Registrar movimiento">${ic('plus',28,2.4)}</button>`).join('')}</nav>`;
   $('#app').querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>{S.view=b.dataset.go;render();scrollTo(0,0);});
   $('[data-add]').onclick=()=>captura();
+  requestAnimationFrame(()=>{ try{ pegarBarra(); }catch(e){} });
 }
 function render(){ if (S.view==='importar' && S.imp) return vRevision(); ({home:vHome, analisis:vAnalisis, movs:vMovs, ajustes:vAjustes, importar:vImportar, chat:vChat, aprobar:vAprobar, deudas:vDeudas, patrimonio:vPatrimonio, llenar:vLlenar})[S.view](); }
 /* ===== Almacenamiento auxiliar en OneDrive (no toca tu Excel) ===== */
@@ -593,8 +616,10 @@ async function analizar(lotes){
   const pend = P.filter(p=>!p.cat && p.incluir);
   if (pend.length && ls.get('aikey')) {
     try {
+      await Promise.all(MESES.map((_,i)=>loadMonth(i).catch(()=>null)));
       const cats = [...new Set(Object.keys(S.months).flatMap(k=>TIPOS.flatMap(T=>S.months[k][T.k].rows.map(r=>r.cat))).filter(c=>c && c!=='Por clasificar' && isNaN(c)))];
-      const ej = S.tabla.slice(0, 400).map(([c,k])=>`${k} => ${c}`).join('\n');
+      const histo = new Map(); for (const k of Object.keys(S.months)) for (const T of TIPOS) for (const r of S.months[k][T.k].rows) if (r.desc && r.cat && r.cat!=='Por clasificar' && isNaN(r.cat)) histo.set(norm(r.desc).slice(0,50), `${r.desc.slice(0,50)} => ${r.cat}`);
+      const ej = S.tabla.map(([c,k])=>`${k} => ${c}`).join('\n') + '\n\nAsí ha clasificado movimientos reales este año:\n' + [...histo.values()].slice(-1500).join('\n');
       const txt = await claude([{ role:'user', content:`Categorías permitidas (usa EXACTAMENTE una de estas): ${JSON.stringify(cats)}\n\nEjemplos de cómo clasifica el usuario:\n${ej}\n\nClasifica estos movimientos. Responde SOLO JSON: [{"i":indice,"cat":"categoria","seguro":true|false}].\n${pend.map((p,i)=>`${i}. ${p.raw} (${p.cuenta}, ${fmt(p.monto)})`).join('\n')}` }], 'Clasificas gastos personales en México con las categorías del usuario. Si dudas, marca seguro:false.', 4000);
       for (const s of jsonFrom(txt)) { const p = pend[s.i]; if (p && cats.includes(s.cat)) { p.cat = s.cat; p.ia = true; p.seguro = !!s.seguro; p.bloque = bloqueDe(s.cat, p.movs[0].nat); } }
     } catch(e) { toast(e.message, true); }
@@ -743,10 +768,33 @@ function vRevision(){
 
 /* ===== Chat con IA ===== */
 async function contextoIA(){
-  await Promise.all(MESES.map((_,i)=>loadMonth(i)));
+  const ff = d => d ? `${d.getDate()}/${d.getMonth()+1}` : '';
+  const [, deu, sob, pro, hip] = await Promise.all([
+    Promise.all(MESES.map((_,i)=>loadMonth(i))),
+    (S.deudas ? Promise.resolve(S.deudas) : deudasLeer()).catch(()=>null),
+    sobresLeer().catch(()=>null), propiedadesLeer().catch(()=>null), tablasHipLeer().catch(()=>null) ]);
   const meses = MESES.map((m,i)=>{ const R=(S.resumen||[])[i]||{}; const c={}; for (const T of TIPOS) for (const r of S.months[i][T.k].rows) { const k=`${T.l}:${r.cat||'Por clasificar'}`; c[k]=Math.round((c[k]||0)+r.monto); } return { mes:m, ingresos:Math.round(R.INGRESOS||0), pagos:Math.round(R.PAGOS||0), resultado_ingresos_menos_pagos:Math.round((R.INGRESOS||0)-(R.PAGOS||0)), gastos:Math.round(R.GASTOS||0), donativos:Math.round(R.DONATIVOS||0), ahorros:Math.round(R.AHORROS||0), por_categoria:c }; });
-  const ctas = {}; for (let i=0;i<12;i++) for (const T of TIPOS) for (const r of S.months[i][T.k].rows) { const k=`${MESES[i]}|${r.cuenta}`; ctas[k]=Math.round((ctas[k]||0)+r.monto); }
-  return JSON.stringify({ año:S.year, patrimonio:S.patri, meses, totales_por_mes_y_cuenta:ctas });
+  // Todos los movimientos, compactos: mes|fecha|tipo|categoría|descripción|cuenta|monto
+  const movs = []; for (let i=0;i<12;i++) for (const T of TIPOS) for (const r of S.months[i][T.k].rows) movs.push(`${MESES[i].slice(0,3)}|${ff(r.fecha)}|${T.l}|${r.cat||'Por clasificar'}|${String(r.desc).slice(0,60)}|${r.cuenta}|${Math.round(r.monto)}`);
+  const hipotecas = hip ? Object.values(hip).map(t=>{ const e=estadoHip(t); return { propiedad:t.nombre, banco:t.banco, saldo:Math.round(e.saldo), proximo_pago:e.prox?Math.round(e.prox.pago):0, fecha_proximo:e.prox?ff(e.prox.fecha):'', meses_restantes:e.restantes, interes_que_falta_pagar:Math.round(e.interesFaltante), tasa_aprox:e.tasa?+e.tasa.toFixed(2):null }; }) : null;
+  const propiedades = pro ? pro.map(o=>{ const x={}; for (const k in o) if (!['f','raw','row'].includes(k) && o[k]!=='' && o[k]!=null) x[k]=o[k]; return x; }) : null;
+  return JSON.stringify({ año:S.year, hoy:new Date().toLocaleDateString('es-MX'), patrimonio:S.patri, meses, deudas:deu&&deu.map(d=>({ nombre:d.nombre, monto:d.monto, moneda:d.moneda, interes:d.interes, notas:d.notas })), sobres:sob&&sob.map(x=>({ sobre:x.nombre, hay:x.hay, debe_haber:x.debe, notas:x.notas })), propiedades, hipotecas })
+    + `\nMOVIMIENTOS (mes|fecha|tipo|categoría|descripción|cuenta|monto):\n` + movs.join('\n');
+}
+/* Chat con respuesta en vivo (va apareciendo mientras escribe) y datos en caché para que la segunda pregunta sea más rápida */
+const AI_CHAT = 'claude-opus-5-5';
+async function claudeVivo(messages, system, onText){
+  const key = ls.get('aikey'); if (!key) throw new Error('Falta tu clave de IA. Pégala en Ajustes → Clave de IA.');
+  const r = await fetch('https://api.anthropic.com/v1/messages', { method:'POST', headers:{ 'x-api-key':key, 'anthropic-version':'2023-06-01', 'content-type':'application/json', 'anthropic-dangerous-direct-browser-access':'true' },
+    body: JSON.stringify({ model:AI_CHAT, max_tokens:2000, stream:true, system:[{ type:'text', text:system, cache_control:{ type:'ephemeral' } }], messages }) });
+  if (!r.ok) { const j = await r.json().catch(()=>({})); throw new Error('IA: ' + ((j.error&&j.error.message) || r.status)); }
+  const rd = r.body.getReader(), dec = new TextDecoder(); let buf = '', out = '';
+  for (;;) { const { done, value } = await rd.read(); if (done) break; buf += dec.decode(value, { stream:true });
+    let k; while ((k = buf.indexOf('\n')) >= 0) { const line = buf.slice(0,k).trim(); buf = buf.slice(k+1);
+      if (!line.startsWith('data:')) continue; try { const ev = JSON.parse(line.slice(5));
+        if (ev.type==='content_block_delta' && ev.delta && ev.delta.type==='text_delta') { out += ev.delta.text; onText(out); }
+        if (ev.type==='error') throw new Error('IA: '+(ev.error&&ev.error.message||'error')); } catch(e) { if (/^IA:/.test(e.message)) throw e; } } }
+  return out;
 }
 function desbloquearVoz(){ try{ if(!S.vozOk && window.speechSynthesis){ const u=new SpeechSynthesisUtterance(' '); u.volume=0; speechSynthesis.speak(u); S.vozOk=true; } }catch(e){} }
 function hablar(t){
@@ -767,8 +815,12 @@ async function vChat(){
    <div style="display:flex;gap:8px"><button class="btn sm" id="mic" aria-label="Hablar" style="width:48px;min-width:48px;padding:0;display:flex;align-items:center;justify-content:center;background:${S.escuchando?'var(--err)':'var(--gr)'}">${svg('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',22)}</button><input class="in" id="qq" placeholder="${S.escuchando?'Te escucho…':'Escribe o toca el micrófono'}" autocomplete="off"><button class="btn sm" id="sq" style="width:auto;padding:0 18px">Enviar</button></div>
    <label class="small" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="voz" ${ls.get('voz',false)?'checked':''} style="width:18px;height:18px;accent-color:var(--gr)"> Contestarme en voz alta</label>
   </div>`);
-  const send = async ()=>{ const q=$('#qq').value.trim(); if(!q) return; S.chat.push({ role:'user', content:q }); vChat(); const cl=$('#cl'); cl.insertAdjacentHTML('beforeend','<div class="spin"></div>');
-    try { const ctx = await contextoIA(); const ans = await claude(S.chat.map(m=>({role:m.role, content:m.content})), `Eres el asistente financiero personal de Joseph. Responde en español mexicano, corto y directo, con cifras en pesos. Usa SOLO estos datos de su Excel ${S.year} (montos en MXN). "Resultado" del mes = ingresos − pagos. Si algo no está en los datos, dilo.\nDATOS: ${ctx}`, 1500);
+  const send = async ()=>{ const q=$('#qq').value.trim(); if(!q) return; S.chat.push({ role:'user', content:q }); vChat(); const cl=$('#cl');
+    cl.insertAdjacentHTML('beforeend','<div class="card" id="vivo" style="max-width:95%;white-space:pre-wrap;font-size:14px"><div class="spin"></div><div class="small mut" id="vivoT">Revisando tus datos…</div></div>'); scrollTo(0, document.body.scrollHeight);
+    try {
+      if (!S.ctxIA || Date.now()-S.ctxIA.t > 5*60000) S.ctxIA = { t:Date.now(), txt: await contextoIA() };
+      const sys = `Eres el asistente financiero personal de Joseph (Ciudad de México). Responde en español mexicano, corto, directo y con cifras en pesos con comas. Piensa con cuidado antes de dar números: suma y filtra usando la lista de MOVIMIENTOS cuando pregunten por algo específico (un comercio, una cuenta, una fecha). "Resultado" del mes = ingresos − pagos. Puedes comparar meses, detectar gastos raros o repetidos, y explicar deudas, sobres, propiedades e hipotecas. Usa SOLO estos datos de su Excel ${S.year}; si algo no está, dilo. No uses tablas markdown largas.\nDATOS: ${S.ctxIA.txt}`;
+      let ultimo = 0; const ans = await claudeVivo(S.chat.map(m=>({role:m.role, content:m.content})), sys, t=>{ const v=$('#vivo'); if(!v) return; v.textContent = t; if (Date.now()-ultimo>300) { ultimo=Date.now(); scrollTo(0, document.body.scrollHeight); } });
       S.chat.push({ role:'assistant', content:ans }); hablar(ans); } catch(e) { S.chat.push({ role:'assistant', content:'⚠ '+e.message }); }
     vChat(); scrollTo(0, document.body.scrollHeight); };
   $('#sq').onclick=send; $('#qq').onkeydown=e=>{ if(e.key==='Enter') send(); };
@@ -853,7 +905,7 @@ function vHome(){
     $('#capav').onclick=()=>{ S.view='aprobar'; render(); }; }).catch(()=>{});
   $('#eye').onclick=()=>{ S.hide=!S.hide; ls.set('hide',S.hide); render(); };
   const pb=$('#pdf'); if(pb) pb.onclick=()=>reportePDF(+$('#pdfm').value);
-  $('#rf').onclick=async()=>{ toast('Actualizando…'); try{ S.months={}; await loadAll(); render(); toast('Listo'); }catch(e){ toast(e.message,true); } };
+  $('#rf').onclick=async()=>{ toast('Actualizando…'); try{ soltarSesion(); S.months={}; await loadAll(); render(); toast('Listo'); }catch(e){ toast(e.message,true); } };
 }
 
 const MET = [['INGRESOS','Ingresos'],['PAGOS','Pagos'],['GASTOS','Gastos'],['DONATIVOS','Donativos'],['AHORROS','Ahorro / inversión'],['RESULTADO','Ingresos − pagos']];
@@ -2006,7 +2058,15 @@ async function boot(){
           : `<div class="center"><div><div class="eyebrow">Finanzas</div><h1 style="font-size:30px">Hola, Joseph</h1><p class="mut">Entra con tu cuenta de Microsoft 365 para conectar tu Excel.</p></div><button class="btn" id="li">Entrar con Microsoft</button></div>`;
         $('#li').onclick=()=>login(ls.get('hint') ? undefined : 'select_account'); return;
       }
+      if (!ls.get('asist') && S.file && cargarFoto()) { // abre al instante con lo último y actualiza atrás
+        S.loaded = true; S.me = ls.get('me') || { givenName:'Joseph' }; render();
+        loadAll().then(()=>{ recordarAnio(); const libre = S.view==='home' && !document.querySelector('.sheet') && !(document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)); if (libre) { const y=scrollY; render(); scrollTo(0,y); } })
+          .catch(e=>{ if (e.message!=='Redirigiendo…') toast('No pude actualizar: '+e.message, true); });
+        g('/me?$select=givenName,mail,userPrincipalName').then(me=>{ if(me){ S.me=me; ls.set('me',{givenName:me.givenName,mail:me.mail,userPrincipalName:me.userPrincipalName}); } }).catch(()=>{});
+        return;
+      }
       S.me = await g('/me?$select=givenName,mail,userPrincipalName').catch(()=>null);
+      if (S.me) ls.set('me',{givenName:S.me.givenName,mail:S.me.mail,userPrincipalName:S.me.userPrincipalName});
       if (S.me && S.me.userPrincipalName) ls.set('hint', S.me.mail || S.me.userPrincipalName);
       if (ls.get('asist')) return vAsistente();
       if (S.file) { try { await g(`/me/drive/items/${S.file.id}?$select=id`); } catch(e) { if (/not ?(be )?found|itemNotFound|404/i.test(e.message)) { S.file=null; ls.del('file'); } else throw e; } }
@@ -2054,7 +2114,7 @@ async function refrescarSilencioso(){
   if (REFRESCANDO || !S.loaded || DEMO || ls.get('asist') || document.hidden || document.querySelector('.sheet') || S.imp) return;
   const enfocado = document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName); if (enfocado) return;
   if (!['home','movs','analisis','deudas'].includes(S.view)) return;
-  REFRESCANDO = true;
+  REFRESCANDO = true; soltarSesion();
   try { const n = await aplicarCapturas().catch(()=>0); if (n) toast(`✓ Tu asistente registró ${n} movimiento${n>1?'s':''} en tu Excel`);
     const nd0 = await aplicarCambiosDeudas().catch(()=>0); if (nd0) { toast(`Tu asistente actualizó ${nd0} deuda${nd0>1?'s':''}`); deudasLeer().then(L=>{ S.deudas=L; }).catch(()=>{}); }
     const ns0 = await aplicarCambiosSobres().catch(()=>0); if (ns0) toast(`Tu asistente movió ${ns0} cosa${ns0>1?'s':''} en los sobres`);
@@ -2064,6 +2124,19 @@ async function refrescarSilencioso(){
   REFRESCANDO = false;
 }
 setInterval(refrescarSilencioso, 90000);
+/* iPhone Duo / plegables: al abrir o cerrar la pantalla, Safari a veces deja la barra de abajo a media pantalla. La volvemos a pegar abajo. */
+function pegarBarra(){
+  const n = document.querySelector('nav.tab'); if (!n) return;
+  n.style.bottom = '0px'; n.style.display = 'none'; void n.offsetHeight; n.style.display = '';
+  const vv = window.visualViewport; const alto = vv ? vv.height + vv.offsetTop : innerHeight;
+  const enfocado = document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName); if (enfocado) return; // con teclado abierto no tocar
+  const d = n.getBoundingClientRect().bottom - alto; if (Math.abs(d) > 2) n.style.bottom = d + 'px';
+}
+function pegarBarraVarias(){ pegarBarra(); [80, 300, 800, 1600].forEach(ms=>setTimeout(pegarBarra, ms)); }
+addEventListener('resize', pegarBarraVarias); addEventListener('orientationchange', pegarBarraVarias); addEventListener('pageshow', pegarBarraVarias);
+document.addEventListener('visibilitychange', ()=>{ if (!document.hidden) pegarBarraVarias(); });
+if (window.visualViewport) visualViewport.addEventListener('resize', pegarBarraVarias);
+if (window.screen && screen.orientation) try { screen.orientation.addEventListener('change', pegarBarraVarias); } catch(e) {}
 boot();
 </script>
 </body>
