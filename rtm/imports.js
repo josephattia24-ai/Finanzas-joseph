@@ -11,15 +11,15 @@ RTM.expandImport = raw => {
   const blk = n => 'b' + code + n, uidOf = num => 'u' + code + num, didOf = num => 'd' + code + num;
   const units = raw.units.map(([number, floor, orientation, m2Int, m2Terr, m2Total, listCents, negotiatedCents, b, own]) => ({id:uidOf(number), number, floor, orientation, m2Int, m2Terr, m2Total, listCents, negotiatedCents, blockId:blk(b), ownership: own ? 'inversion_joseph' : 'comercializa'}));
   const project = {...raw.project, blocks: raw.project.blocks.map((b, i) => ({...b, unitIds: units.filter(u => u.blockId === b.id).map(u => u.id)}))};
-  const deals = raw.deals.map(([num, bi, priceCents, sc, etapa, contract, papers, note, vend]) => { const u = units.find(x => x.number === num) || {};
+  const deals = raw.deals.map(([num, bi, priceCents, sc, etapa, contract, papers, note, vend, extra]) => { const u = units.find(x => x.number === num) || {};
     const pct = bi.length === 1 ? [10000] : RTM.splitEven(10000, bi.length);
     return {id:didOf(num), unitId:uidOf(num), etapa, buyers: bi.map((i, k) => ({clientId: cl[i].id, pct: pct[k]})), payMode: bi.length > 1 ? 'separado' : 'unico', priceCents, listCents: u.listCents ?? null, discountCents: u.listCents ? u.listCents - priceCents : null, scheme: sc === 'y' ? 'yosi' : 'std', salesperson: !vend || vend === 'Attia' ? 'Joseph Attia' : vend,
-      notes: `Importado de ${raw.source.split(' (')[0]} (Etapa ${etapa}).` + (vend ? ` Vendedor según Excel: ${vend}.` : '') + (papers ? ` Papeles: ${papers}. Contrato: ${contract}.` : '') + (note ? ` Nota del Excel: ${note}` : '')}; });
-  const payments = []; raw.pays.forEach(([num, cents]) => { const d = deals.find(x => x.id === didOf(num)); const parts = RTM.splitEven(cents, d.buyers.length).reverse();
-    d.buyers.forEach((b, k) => payments.push({id: 'y' + code + num + (d.buyers.length > 1 ? 'abcdefgh'[k] : ''), dealId: d.id, clientId: b.clientId, cents: parts[k]})); });
-  const commissions = raw.coms.map(([num, received, brokerName, brokerPct, bp]) => { const d = deals.find(x => x.id === didOf(num)); const base = d.priceCents;
-    return {id: 'm' + code + num, dealId: d.id, pct: 80000, baseCents: base, cents: RTM.pctOf(base, 80000), received, brokerName, brokerPct, brokerCents: brokerPct ? RTM.pctOf(base, brokerPct) : 0, brokerPaid: bp === 1 ? true : bp === 0 ? false : null,
-      notes: `Comisión 8% del precio. Cobrado según Excel: ${RTM.fmtM(received, raw.currency)}.` + (brokerName || brokerPct ? ` Vendedor ${brokerName || 'por confirmar'}: ${RTM.fmtPct(brokerPct)}.` : '')}; });
+      ...(extra || {}), notes: `Importado de ${raw.source.split(' (')[0]}${etapa ? ` (Etapa ${etapa})` : ''}.` + (vend ? ` Vendedor según Excel: ${vend}.` : '') + (papers ? ` Papeles: ${papers}. Contrato: ${contract}.` : '') + (note ? ` Nota del Excel: ${note}` : '')}; });
+  const payments = []; raw.pays.forEach(([num, cents, kind]) => { const d = deals.find(x => x.id === didOf(num)); const parts = RTM.splitEven(cents, d.buyers.length).reverse(), suf = kind === 'adicional' ? 'm' : '';
+    d.buyers.forEach((b, k) => payments.push({id: 'y' + code + num + suf + (d.buyers.length > 1 ? 'abcdefgh'[k] : ''), dealId: d.id, clientId: b.clientId, cents: parts[k], kind: kind || ''})); });
+  const commissions = raw.coms.map(([num, received, brokerName, brokerPct, bp, cpct]) => { const d = deals.find(x => x.id === didOf(num)); const base = d.priceCents, pc = cpct || 80000;
+    return {id: 'm' + code + num, dealId: d.id, pct: pc, baseCents: base, cents: RTM.pctOf(base, pc), received, brokerName, brokerPct, brokerCents: brokerPct ? RTM.pctOf(base, brokerPct) : 0, brokerPaid: bp === 1 ? true : bp === 0 ? false : null,
+      notes: `Comisión ${RTM.fmtPct(pc)} del precio. Cobrado según Excel: ${RTM.fmtM(received, raw.currency)}.` + (brokerName || brokerPct ? ` Vendedor ${brokerName || 'por confirmar'}: ${RTM.fmtPct(brokerPct)}.` : '')}; });
   const tasks = raw.tasks.map(([id, title, num, priority]) => num ? {id, title, dealId: didOf(num), priority} : {id, title, project: true, priority});
   return {...raw, project, clients: cl, units, deals, payments, commissions, tasks};
 };
@@ -75,15 +75,15 @@ A.applyImport = async ({id}, el) => { if (S.role !== 'admin') return; const imp 
   const later = [];
   P.deals.forEach(d => {
     const buyers = d.buyers.map(b => ({clientId:P.cmap[b.clientId], pct:b.pct}));
-    const cfg = d.apartadoCents ? (c => { c.apartado = {cents:d.apartadoCents, date:'', mode:'enganche'}; return c; })(cfgFor(imp.schemes[d.scheme])) : cfgFor(imp.schemes[d.scheme]);
+    const cfg = (c => { if (d.apartadoCents) c.apartado = {cents:d.apartadoCents, date:'', mode:'enganche'}; if (d.adicionales) c.adicionales = JSON.parse(JSON.stringify(d.adicionales)); return c; })(cfgFor(imp.schemes[d.scheme]));
     const deal = {...base, projectId:p.id, unitId:d.unitId, packageId:'', stage:d.stage||'vendido', date:'', soldDate:'', holdExpires:'', currency:imp.currency||'MXN', listCents:d.listCents, discountCents:d.discountCents, priceCents:d.priceCents, buyers, payMode: buyers.length>1 ? 'separado' : 'unico', repId:'', salesperson:d.salesperson, notes:d.notes, closing:{fund:'propios', creditStatus:'na', ...(d.closing||{})}, versions:[{v:1, at:now, by:S.me, effective:'', reason:'Importado de Excel', cfg, priceCents:d.priceCents}]};
     const exSc = RTM.get('schedules', d.id);
     if (!d.existing) { ops.push(['deals/'+d.id, deal]); cnt.operaciones++; }
     const g = exSc ? {items:exSc.items} : RTM.genItems(deal, cfg, d.priceCents, 1);
     if (!exSc) ops.push(['schedules/'+d.id, {...base, items:g.items}]);
     P.pays.filter(x => x.dealId === d.id && !x.existing).forEach(x => { const client = P.cmap[x.clientId]; let left = x.cents; const apps = [];
-      g.items.filter(o => o.clientId === client && o.inPrice !== false).forEach(o => { if (left <= 0) return; const c = Math.min(o.cents, left); apps.push({obligationId:o.id, cents:c}); left -= c; });
-      const pay = {clientId:client, dealId:d.id, date:today, dateTbc:true, cents:x.cents, currency:deal.currency, method:'otro', payerName:(imp.clients.find(c=>c.id===x.clientId)||{}).name||'', receiver:'rtm', receiverName:'Joseph Attia', reference:'Según Excel', notes:'Importado de Excel: fecha, quién recibió y método por confirmar', apps};
+      g.items.filter(o => o.clientId === client && (x.kind === 'adicional' ? o.kind === 'adicional' : o.inPrice !== false)).forEach(o => { if (left <= 0) return; const c = Math.min(o.cents, left); apps.push({obligationId:o.id, cents:c}); left -= c; });
+      const pay = {clientId:client, dealId:d.id, date:today, dateTbc:true, cents:x.cents, currency:deal.currency, method:'otro', payerName:(imp.clients.find(c=>c.id===x.clientId)||{}).name||'', receiver:'rtm', receiverName:'Joseph Attia', reference:'Según Excel', notes: x.kind === 'adicional' ? 'Importado de Excel: apartado de muebles' : 'Importado de Excel: fecha, quién recibió y método por confirmar', apps};
       later.push(['payments/'+x.id, {...base, ...pay}], ['verifications/'+x.id, {...base, verdict:'verificado', cents:x.cents, currency:deal.currency, clientId:client, date:today, receiver:'rtm', reference:'Según Excel', apps, at:now, by:S.me, note:'Importado de Excel (pagado según tu archivo)', log:[{verdict:'verificado', at:now, by:S.me, note:'Importación'}]}]); cnt.pagos++; });
     P.coms.filter(c => c.dealId === d.id && !c.existing).forEach(c => { later.push(['commissions/'+c.id, {...base, dealId:d.id, projectId:p.id, model:'porcentaje', pct:c.pct, baseCents:c.baseCents, cents:c.cents, brokerNote:c.brokerNote||'', currency:deal.currency, payer:c.payer||p.developer||'Desarrollador', trigger:c.trigger||'Una parte al vender y el resto al terminar el desarrollo', tranches:c.tranches||[], due:'', accrued:c.received>0, accruedAt:'', receipts: c.received>0 ? [{date:'', cents:c.received, ref:'Cobrado según Excel (fecha por confirmar)', by:S.me, at:now}] : [], brokerName:c.brokerName, brokerPct:c.brokerPct, brokerCents:c.brokerCents, brokerPaid:c.brokerPaid, notes:c.notes, cancelled:false}]); cnt.comisiones++; });
   });
