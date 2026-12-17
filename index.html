@@ -180,6 +180,10 @@ const errTemporal = (st, msg) => [429,500,502,503,504].includes(st) || /problem 
 /* Sesión de Excel: mantiene el archivo abierto en Microsoft, cada lectura pasa de ~10-19 s a ~0.3 s */
 const SES = { id:null, usado:0, prom:null, file:null };
 function soltarSesion(){ SES.id=null; SES.prom=null; }
+/* Después de guardar algo, cerramos la sesión a los pocos segundos para que el cambio quede en tu archivo y lo vean tus otros dispositivos */
+async function cerrarSesion(keepalive){ const id = SES.id; if (!id) return; soltarSesion(); try { const t = await token(); await fetch(G+wb()+'/closeSession', { method:'POST', keepalive:!!keepalive, headers:{ Authorization:'Bearer '+t, 'workbook-session-id':id } }); } catch(e) {} }
+function programarCierre(){ clearTimeout(SES.cierre); SES.sucio = true; SES.cierre = setTimeout(function c(){ if (XL.activos>0) { SES.cierre = setTimeout(c, 1500); return; } SES.sucio = false; cerrarSesion(); }, 3000); }
+document.addEventListener('visibilitychange', ()=>{ if (document.hidden && SES.sucio) { clearTimeout(SES.cierre); SES.sucio=false; cerrarSesion(true); } });
 async function sesionXL(){
   if (SES.id && SES.file===S.file.id && Date.now()-SES.usado < 4*60000) return SES.id;
   if (!SES.prom) SES.prom = (async()=>{
@@ -197,7 +201,7 @@ async function g(path, opts={}){
       if (!t) { await login(ls.get('hint') ? 'none' : undefined); throw new Error('Redirigiendo…'); }
       const sid = esXL ? await sesionXL() : null;
       const r = await fetch(path.startsWith('http') ? path : G+path, { ...opts, headers:{ Authorization:'Bearer '+t, 'Content-Type':'application/json', ...(sid?{'workbook-session-id':sid}:{}), ...(opts.headers||{}) } });
-      if (sid) SES.usado = Date.now();
+      if (sid) { SES.usado = Date.now(); if (metodo !== 'GET' && r.ok) programarCierre(); }
       if (sid && !r.ok && [400,404,408,409,410].includes(r.status)) { const jj = await r.clone().json().catch(()=>({})); const mm = JSON.stringify(jj.error||''); if (/session/i.test(mm) && intento < 4) { soltarSesion(); continue; } }
       if (r.status === 401) { ls.del('tok'); await login(ls.get('hint') ? 'none' : undefined); throw new Error('Redirigiendo…'); }
       if (r.status === 204) return null;
@@ -775,11 +779,11 @@ async function contextoIA(){
     sobresLeer().catch(()=>null), propiedadesLeer().catch(()=>null), tablasHipLeer().catch(()=>null) ]);
   const meses = MESES.map((m,i)=>{ const R=(S.resumen||[])[i]||{}; const c={}; for (const T of TIPOS) for (const r of S.months[i][T.k].rows) { const k=`${T.l}:${r.cat||'Por clasificar'}`; c[k]=Math.round((c[k]||0)+r.monto); } return { mes:m, ingresos:Math.round(R.INGRESOS||0), pagos:Math.round(R.PAGOS||0), resultado_ingresos_menos_pagos:Math.round((R.INGRESOS||0)-(R.PAGOS||0)), gastos:Math.round(R.GASTOS||0), donativos:Math.round(R.DONATIVOS||0), ahorros:Math.round(R.AHORROS||0), por_categoria:c }; });
   // Todos los movimientos, compactos: mes|fecha|tipo|categoría|descripción|cuenta|monto
-  const movs = []; for (let i=0;i<12;i++) for (const T of TIPOS) for (const r of S.months[i][T.k].rows) movs.push(`${MESES[i].slice(0,3)}|${ff(r.fecha)}|${T.l}|${r.cat||'Por clasificar'}|${String(r.desc).slice(0,60)}|${r.cuenta}|${Math.round(r.monto)}`);
+  const movs = []; for (let i=0;i<12;i++) { const L=[]; for (const T of TIPOS) for (const r of S.months[i][T.k].rows) L.push(`${r.fecha?r.fecha.getDate():''}|${T.l[0]}|${r.cat||'?'}|${String(r.desc).slice(0,42)}|${r.cuenta}|${Math.round(r.monto)}`); if (L.length) movs.push(`# ${MESES[i]}`, ...L); }
   const hipotecas = hip ? Object.values(hip).map(t=>{ const e=estadoHip(t); return { propiedad:t.nombre, banco:t.banco, saldo:Math.round(e.saldo), proximo_pago:e.prox?Math.round(e.prox.pago):0, fecha_proximo:e.prox?ff(e.prox.fecha):'', meses_restantes:e.restantes, interes_que_falta_pagar:Math.round(e.interesFaltante), tasa_aprox:e.tasa?+e.tasa.toFixed(2):null }; }) : null;
   const propiedades = pro ? pro.map(o=>{ const x={}; for (const k in o) if (!['f','raw','row'].includes(k) && o[k]!=='' && o[k]!=null) x[k]=o[k]; return x; }) : null;
   return JSON.stringify({ año:S.year, hoy:new Date().toLocaleDateString('es-MX'), patrimonio:S.patri, meses, deudas:deu&&deu.map(d=>({ nombre:d.nombre, monto:d.monto, moneda:d.moneda, interes:d.interes, notas:d.notas })), sobres:sob&&sob.map(x=>({ sobre:x.nombre, hay:x.hay, debe_haber:x.debe, notas:x.notas })), propiedades, hipotecas })
-    + `\nMOVIMIENTOS (mes|fecha|tipo|categoría|descripción|cuenta|monto):\n` + movs.join('\n');
+    + `\nMOVIMIENTOS por mes (día|tipo: G=gasto I=ingreso P=pago D=donativo A=ahorro|categoría|descripción|cuenta|monto):\n` + movs.join('\n');
 }
 /* Chat con respuesta en vivo (va apareciendo mientras escribe) y datos en caché para que la segunda pregunta sea más rápida */
 const AI_CHAT = 'claude-opus-5-5';
