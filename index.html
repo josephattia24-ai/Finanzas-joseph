@@ -92,7 +92,7 @@ a{color:var(--gd)}
 </head>
 <body>
 <div id="app"></div>
-<script>(function(){var V='202612181130';function chk(){try{fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():V}).then(function(t){t=(t||'').trim();if(t&&t!==V&&sessionStorage.getItem('fin-upd')!==t){sessionStorage.setItem('fin-upd',t);var u=new URL(location.href);u.searchParams.set('v',t);location.replace(u.toString())}}).catch(function(){})}catch(e){}}chk();document.addEventListener('visibilitychange',function(){if(!document.hidden)chk()})})();</script>
+<script>(function(){var V='202612181145';function chk(){try{fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():V}).then(function(t){t=(t||'').trim();if(t&&t!==V&&sessionStorage.getItem('fin-upd')!==t){sessionStorage.setItem('fin-upd',t);var u=new URL(location.href);u.searchParams.set('v',t);location.replace(u.toString())}}).catch(function(){})}catch(e){}}chk();document.addEventListener('visibilitychange',function(){if(!document.hidden)chk()})})();</script>
 <script>
 'use strict';
 /* ===== Configuración ===== */
@@ -806,23 +806,25 @@ async function claudeVivo(messages, system, onText){
 /* ===== Voz: escuchar (micrófono) y hablar ===== */
 function desbloquearVoz(){ try{ if(!S.vozOk && window.speechSynthesis){ const u=new SpeechSynthesisUtterance(' '); u.volume=0; speechSynthesis.speak(u); S.vozOk=true; } }catch(e){} }
 /* Escucha continua: no te corta en las pausas. Termina cuando dejas de hablar ~2 seg, o cuando tocas "Listo". */
+const ES_IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1);
 function escuchar(o){
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SR) { toast('Este navegador no deja usar el micrófono aquí. Usa el micrófono de tu teclado.', true); return null; }
   callarVoz(); desbloquearVoz();
   const O = { base:'', texto:'', activo:true, rec:null, timer:null, reinicios:0, hecho:false, hablo:false };
-  const fin = () => { if (O.hecho) return; O.hecho = true; clearTimeout(O.timer); S.oido = null; o.onFin && o.onFin(O.texto.trim()); };
+  const fin = () => { if (O.hecho) return; O.hecho = true; clearTimeout(O.timer); clearTimeout(O.aviso); S.oido = null; o.onFin && o.onFin(O.texto.trim()); };
   const terminar = () => { O.activo = false; clearTimeout(O.timer); try { O.rec && O.rec.stop(); } catch(e) {} setTimeout(fin, 1200); };
   const silencio = ms => { clearTimeout(O.timer); O.timer = setTimeout(terminar, ms); };
   const arrancar = () => {
-    const rec = new SR(); O.rec = rec; rec.lang = 'es-MX'; rec.continuous = true; rec.interimResults = true; rec.maxAlternatives = 1;
+    const rec = new SR(); O.rec = rec; rec.lang = 'es-MX'; rec.continuous = !ES_IOS; rec.interimResults = true; rec.maxAlternatives = 1; // en iPhone el modo continuo no devuelve texto: escuchamos por frases y reiniciamos solos
     rec.onresult = e => { let t = ''; for (let i=0;i<e.results.length;i++) t += e.results[i][0].transcript + ' ';
       O.texto = (O.base + ' ' + t).replace(/\s+/g,' ').trim(); O.hablo = true; o.onUpdate && o.onUpdate(O.texto); silencio(o.silencio || 2300); };
-    rec.onerror = e => { if (/not-allowed|service-not-allowed/.test(e.error)) { O.activo = false; toast('Dale permiso al micrófono: en tu iPhone, Ajustes → Safari → Micrófono → Permitir.', true); } };
-    rec.onend = () => { O.base = O.texto; if (O.activo && O.reinicios++ < 25) { try { arrancar(); return; } catch(e) {} } fin(); };
+    rec.onerror = e => { O.ultErr = e.error; if (/not-allowed|service-not-allowed|audio-capture/.test(e.error)) { O.activo = false; o.onSinTexto && o.onSinTexto(e.error); } };
+    rec.onend = () => { O.base = O.texto; if (O.activo && O.reinicios++ < 40) { setTimeout(()=>{ if (!O.activo) return fin(); try { arrancar(); } catch(e) { fin(); } }, ES_IOS ? 120 : 0); return; } fin(); };
     rec.start();
   };
   try { arrancar(); } catch(e) { toast('No pude usar el micrófono: ' + e.message, true); return null; }
+  O.aviso = setTimeout(()=>{ if (!O.hablo && !O.hecho) o.onSinTexto && o.onSinTexto(); }, 5000);
   silencio(9000); // si no dices nada en 9 seg, se apaga
   O.terminar = terminar; O.cancelar = () => { o.onFin = null; terminar(); };
   S.oido = O; return O;
@@ -940,6 +942,7 @@ async function vChat(){
     if (S.oido) { S.oido.terminar(); return; }
     const box=$('#oyendo'), tx=$('#oyendoT'); if (!box) return;
     const O = escuchar({ onUpdate: t => { const x=$('#oyendoT'); if (x) x.textContent = t; },
+      onSinTexto: err => { const x=$('#oyendoT'); if (x) x.innerHTML = `<span class="small" style="color:var(--err)">${err ? 'Tu iPhone no dejó usar el micrófono aquí.' : 'No te estoy oyendo.'} Toca <b>Cancelar</b>, luego el cuadro de texto, y usa el micrófono 🎤 de tu teclado.</span>`; },
       onFin: t => { const b=$('#oyendo'); if (b) b.style.display='none'; const m=$('#mic'); if (m) m.style.background='var(--gr)'; if (t) send(t); } });
     if (!O) return; box.style.display=''; tx.textContent=''; $('#mic').style.background='var(--err)'; box.scrollIntoView({ block:'center' });
   };
