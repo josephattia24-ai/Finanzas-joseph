@@ -92,7 +92,7 @@ a{color:var(--gd)}
 </head>
 <body>
 <div id="app"></div>
-<script>(function(){var V='202612181150';function chk(){try{fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():V}).then(function(t){t=(t||'').trim();if(t&&t!==V&&sessionStorage.getItem('fin-upd')!==t){sessionStorage.setItem('fin-upd',t);var u=new URL(location.href);u.searchParams.set('v',t);location.replace(u.toString())}}).catch(function(){})}catch(e){}}chk();document.addEventListener('visibilitychange',function(){if(!document.hidden)chk()})})();</script>
+<script>(function(){var V='202612181445';function chk(){try{fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():V}).then(function(t){t=(t||'').trim();if(t&&t!==V&&sessionStorage.getItem('fin-upd')!==t){sessionStorage.setItem('fin-upd',t);var u=new URL(location.href);u.searchParams.set('v',t);location.replace(u.toString())}}).catch(function(){})}catch(e){}}chk();document.addEventListener('visibilitychange',function(){if(!document.hidden)chk()})})();</script>
 <script>
 'use strict';
 /* ===== Configuración ===== */
@@ -385,6 +385,33 @@ async function archivarAnio(){
   const r = await g(`/me/drive/items/${S.file.id}`, { method:'PATCH', body:JSON.stringify({ parentReference:{ id:f.id } }) });
   S.file = { id:r.id, name:r.name, webUrl:r.webUrl }; ls.set('file', S.file); recordarAnio(); return f;
 }
+
+/* ===== Respaldo diario del Excel =====
+   Una vez al día (desde cualquier dispositivo) se guarda una copia completa en OneDrive: Finanzas App/Respaldos.
+   Se quedan las últimas 30 copias. */
+const RESP_DIR = APPDIR + '/Respaldos';
+async function respaldoDiario(forzar){
+  if (DEMO || !S.file || ls.get('asist')) return null;
+  if (!forzar && Date.now() - +ls.get('respRev', 0) < 6*3600000) return null; // revisar como máximo cada 6 h por dispositivo
+  ls.set('respRev', Date.now());
+  const app = await carpetaRaiz(APPDIR);
+  let dir; try { dir = await g(`/me/drive/root:/${encodeURI(RESP_DIR)}`); } catch(e) {
+    if (!/not ?(be )?found|itemNotFound|404/i.test(e.message)) throw e;
+    dir = await g(`/me/drive/items/${app.id}/children`, { method:'POST', body:JSON.stringify({ name:'Respaldos', folder:{}, '@microsoft.graph.conflictBehavior':'replace' }) }); }
+  const L = ((await g(`/me/drive/items/${dir.id}/children?$select=id,name,createdDateTime,size&$top=200`)).value || []).sort((x,y)=>y.createdDateTime.localeCompare(x.createdDateTime));
+  if (!forzar && L.length && Date.now() - new Date(L[0].createdDateTime).getTime() < 20*3600000) return { yaHabia:L[0] };
+  const f = new Date(), d2 = n => String(n).padStart(2,'0');
+  const nombre = `Respaldo ${f.getFullYear()}-${d2(f.getMonth()+1)}-${d2(f.getDate())} ${d2(f.getHours())}${d2(f.getMinutes())} - ${S.file.name || 'Finanzas.xlsx'}`;
+  try { await cerrarSesion(); } catch(e) {} // que la copia lleve lo último guardado
+  const t = await token(); const drv = dir.parentReference && dir.parentReference.driveId;
+  const r = await fetch(`${G}/me/drive/items/${S.file.id}/copy`, { method:'POST', headers:{ Authorization:'Bearer '+t, 'Content-Type':'application/json' }, body:JSON.stringify({ parentReference:{ ...(drv?{driveId:drv}:{}), id:dir.id }, name:nombre }) });
+  if (r.status !== 202 && !r.ok) { const j = await r.json().catch(()=>({})); throw new Error('Respaldo: ' + ((j.error&&j.error.message)||r.status)); }
+  for (const x of L.slice(29)) { try { await g(`/me/drive/items/${x.id}`, { method:'DELETE' }); } catch(e) {} } // deja las últimas 30
+  ls.set('respUlt', Date.now()); return { nuevo:nombre };
+}
+async function respaldosLista(){ try { const dir = await g(`/me/drive/root:/${encodeURI(RESP_DIR)}`);
+  return ((await g(`/me/drive/items/${dir.id}/children?$select=id,name,createdDateTime,size,webUrl&$top=200`)).value || []).sort((x,y)=>y.createdDateTime.localeCompare(x.createdDateTime)); } catch(e) { return []; } }
+
 const odPutJSON = (path, obj) => odPut(path, JSON.stringify(obj), 'application/json');
 const CFG_DEF = { nombres:{}, agrupar:{ 'Amex':true }, propias:['TRANSFERENCIA A JOSEPH','TRASPASO A CUENTA PROPIA','TRANSFERENCIA DE JOSEPH'] };
 async function appCfg(){ if (!S.cfg) S.cfg = Object.assign({}, CFG_DEF, await odGetJSON('config.json', {})); return S.cfg; }
@@ -1265,6 +1292,8 @@ function vAjustes(){
    <div class="card small mut">Cada movimiento se escribe en la siguiente fila libre del bloque correspondiente (Ingresos, Pagos, Gastos, Donativos o Ahorros) en la hoja del mes. Tus fórmulas, tablas dinámicas y gráficas no se tocan.</div>
    <div class="card" style="display:flex;flex-direction:column;gap:8px"><b>Clave de IA</b><span class="small mut">Para leer PDFs y fotos, sugerir categorías y el chat. Se guarda solo en este dispositivo. Anthropic no usa estos datos para entrenar modelos.</span>
      <input class="in" id="aik" type="password" autocomplete="off" placeholder="${ls.get('aikey')?'Guardada ✓ (pega otra para cambiarla)':'Pega aquí tu clave (sk-ant-…)'}"><div style="display:flex;gap:8px"><button class="btn sm" id="aisv">Guardar clave</button>${ls.get('aikey')?'<button class="btn sm ghost" id="aidel">Borrar</button>':''}</div></div>
+   <div class="card" style="display:flex;flex-direction:column;gap:8px"><b>Respaldos de tu Excel</b><span class="small mut">Cada día se guarda solo una copia completa de tu Excel en OneDrive → Finanzas App → Respaldos. Se quedan las últimas 30.</span>
+     <div id="respInfo" class="small">Revisando…</div><div style="display:flex;gap:8px"><button class="btn sm" id="respYa">Respaldar ahora</button></div></div>
    <div class="card" style="display:flex;flex-direction:column;gap:8px"><b>Micrófono de alta precisión (opcional)</b><span class="small mut">Con una clave de OpenAI, la app graba tu voz y la convierte a texto con Whisper: entiende muy bien y funciona en iPhone. Cuesta centavos al mes. Sin clave, en iPhone se usa el dictado del teclado.</span>
      <input class="in" id="oak" type="password" autocomplete="off" placeholder="${ls.get('oaikey')?'Guardada ✓ (pega otra para cambiarla)':'Pega aquí tu clave (sk-…)'}"><div style="display:flex;gap:8px"><button class="btn sm" id="oasv">Guardar clave</button>${ls.get('oaikey')?'<button class="btn sm ghost" id="oadel">Borrar</button>':''}</div></div>
    <div class="card" style="display:flex;flex-direction:column;gap:8px"><b>Estados de cuenta</b>
@@ -1299,6 +1328,10 @@ function vAjustes(){
   $('#arch').onclick=async()=>{ if(DEMO) return toast('No disponible en demo'); if(!confirm(`¿Mover tu Excel de ${S.year} a la carpeta “Finanzas ${S.year}” de tu OneDrive?`)) return; try{ await archivarAnio(); toast(`✓ Guardado en “Finanzas ${S.year}”`); vAjustes(); }catch(e){ toast(e.message,true); } };
   $('#aisv').onclick=()=>{ const v=$('#aik').value.trim(); if(!/^sk-ant-/.test(v)) return toast('Esa clave no parece válida (empieza con sk-ant-)', true); ls.set('aikey', v); toast('Clave guardada en este dispositivo'); vAjustes(); };
   $('#aidel')&&($('#aidel').onclick=()=>{ ls.del('aikey'); vAjustes(); });
+  const pintaResp = async () => { const L = await respaldosLista(); const el=$('#respInfo'); if (!el) return;
+    el.innerHTML = L.length ? `${L.length} respaldo${L.length>1?'s':''} · el último: <b>${new Date(L[0].createdDateTime).toLocaleString('es-MX',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})}</b>${L[0].webUrl?` · <a href="${L[0].webUrl}" target="_blank" rel="noopener">abrir</a>`:''}` : '<span style="color:var(--err)">Todavía no hay respaldos.</span>'; };
+  pintaResp();
+  $('#respYa').onclick = async () => { const b=$('#respYa'); b.disabled=true; b.textContent='Respaldando…'; try { await respaldoDiario(true); toast('Respaldo creado'); setTimeout(pintaResp, 4000); } catch(e) { toast(e.message, true); } b.disabled=false; b.textContent='Respaldar ahora'; };
   $('#oasv').onclick=()=>{ const v=$('#oak').value.trim(); if(!/^sk-/.test(v) || /^sk-ant-/.test(v)) return toast('Esa no parece una clave de OpenAI (empieza con sk-)', true); ls.set('oaikey', v); toast('Clave del micrófono guardada en este dispositivo'); vAjustes(); };
   $('#oadel')&&($('#oadel').onclick=()=>{ ls.del('oaikey'); vAjustes(); });
   appCfg().then(c=>{ $('#prp').value=(c.propias||[]).join('\n'); $('#agr').innerHTML=S.cuentas.map(x=>`<label class="chip" style="display:flex;gap:6px;align-items:center"><input type="checkbox" value="${esc(x)}" ${c.agrupar[x]?'checked':''}>${esc(x)}</label>`).join('');
@@ -1502,7 +1535,7 @@ async function vAprobar(){
 
 /* ===== Deudas (hoja "DEUDAS DETALLE" en tu Excel) ===== */
 const HOJA_DEU = 'DEUDAS DETALLE';
-const DEMO_DEU = [{row:2,nombre:'Suegra',monto:75000,moneda:'MXN',interes:0,periodo:'anual',notas:'',act:''},{row:3,nombre:'Alberto USD',monto:5740,moneda:'USD',interes:8,periodo:'anual',notas:'Pagar en marzo',act:''}];
+const DEMO_DEU = [{row:2,nombre:'Préstamo ejemplo',monto:50000,moneda:'MXN',interes:0,periodo:'anual',notas:'',act:''},{row:3,nombre:'Deuda ejemplo USD',monto:3000,moneda:'USD',interes:8,periodo:'anual',notas:'Ejemplo',act:''}];
 const DEU_HEAD = ['Nombre','Cantidad','Moneda','Interés %','Periodo interés','Notas','Actualizado'];
 const txtCel = v => { const t = String(v??''); return /^[=+\-@]/.test(t) ? "'"+t : t; };
 async function deudasLeer(){
@@ -1704,7 +1737,7 @@ function editarSobre(x, ops){
     ${nuevo?'':`<div class="hero" style="padding:14px"><span class="eyebrow">Hay en el sobre</span><span class="big num" style="font-size:30px">${fmt(x.hay)}</span>${x.debe?`<span class="small">${leDeben(x)>0?`Le deben <b style="color:var(--err)">${fmt(leDeben(x))}</b>`:leDeben(x)<0?`Sobran <b style="color:#2E6B47">${fmt(-leDeben(x))}</b>`:'<b style="color:#2E6B47">Completo ✓</b>'} · debe haber ${fmt(x.debe)}</span>`:''}</div>
     <div class="card" style="display:flex;flex-direction:column;gap:8px;background:var(--gdd);border-color:#E6D3A3"><b class="small">Meter o sacar dinero</b>
       <input class="in" id="sm" inputmode="decimal" placeholder="Cantidad">
-      <input class="in" id="sn" placeholder="¿Para qué o de dónde? (ej. se pasó al sobre de Alberto)" autocomplete="off">
+      <input class="in" id="sn" placeholder="¿Para qué o de dónde? (ej. se pasó a otro sobre)" autocomplete="off">
       <div class="grid2"><button class="btn sm ghost" id="ssac" style="border-color:var(--err);color:var(--err)">− Sacar</button><button class="btn sm" id="smet">+ Meter</button></div></div>`}
     <label class="f">Nombre del sobre<input class="in" id="snm" value="${esc(x.nombre)}" autocomplete="off"></label>
     <div class="grid2"><label class="f">${nuevo?'Cuánto hay':'Hay (corregir a mano)'}<input class="in" id="shy" inputmode="decimal" value="${nuevo?'':x.hay}"></label>
@@ -2136,9 +2169,9 @@ function editarPropiedad(p){
     } catch(e) { b.disabled=false; b.textContent='Guardar en mi Excel'; $('#pmsg',sh).innerHTML=`<div class="warn" style="color:var(--err)">${esc(e.message)}</div>`; }
   };
 }
-const DEMO_PROPS = [ { row:4, sec:'rent', f:{}, nombre:'CARSO GUSTAVO BAZ 503', mt2:59.35, estac:'1', valor:3000000, compra:2124848, link:'', dueno:'Joseph attia', escritura:'SI', estado:'OCUPADO', renta:15700, mantto:1645, predial:4000, hipMes:18000, hipSaldo:1442835, hipTiempo:'', neto:14055 },
-  { row:17, sec:'desoc', f:{}, nombre:'Pirámides 141 PH01', mt2:240, estac:'2', valor:7000000, compra:6100000, link:'', dueno:'Joseph attia', escritura:'Si', estado:'DESOCUPADO', renta:0, mantto:5000, predial:0, hipMes:0, hipSaldo:0, hipTiempo:'', neto:0 },
-  { row:24, sec:'prev', f:{}, nombre:'ALHENA 1806', mt2:81.56, compra:5592000, pagado:282000, pendiente:5492000, entrega:'', estac:'' } ];
+const DEMO_PROPS = [ { row:4, sec:'rent', f:{}, nombre:'DEPTO EJEMPLO 101', mt2:60, estac:'1', valor:3000000, compra:2500000, link:'', dueno:'Titular', escritura:'SI', estado:'OCUPADO', renta:15000, mantto:1500, predial:3000, hipMes:18000, hipSaldo:1500000, hipTiempo:'', neto:13500 },
+  { row:17, sec:'desoc', f:{}, nombre:'CASA EJEMPLO', mt2:200, estac:'2', valor:7000000, compra:6000000, link:'', dueno:'Titular', escritura:'Si', estado:'DESOCUPADO', renta:0, mantto:5000, predial:0, hipMes:0, hipSaldo:0, hipTiempo:'', neto:0 },
+  { row:24, sec:'prev', f:{}, nombre:'PREVENTA EJEMPLO', mt2:80, compra:5000000, pagado:300000, pendiente:4700000, entrega:'', estac:'' } ];
 
 /* ===== Captura rápida ===== */
 function captura(){
@@ -2347,6 +2380,8 @@ async function refrescarSilencioso(){
   REFRESCANDO = false;
 }
 setInterval(refrescarSilencioso, 90000);
+const intentaRespaldo = () => { if (S.loaded && !DEMO && !ls.get('asist')) respaldoDiario().catch(()=>{}); };
+setTimeout(intentaRespaldo, 20000); setInterval(intentaRespaldo, 30*60000);
 /* Comas automáticas en todas las cantidades (12,000,000) mientras escribes */
 function conComas(v){ v = String(v??''); if (!v) return v; const neg = v.trim().startsWith('-'); let t = v.replace(/[^\d.]/g,''); const i = t.indexOf('.');
   let ent = i>=0 ? t.slice(0,i) : t, dec = i>=0 ? '.' + t.slice(i+1).replace(/\./g,'') : '';
