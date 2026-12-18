@@ -90,6 +90,7 @@ a{color:var(--gd)}
 </head>
 <body>
 <div id="app"></div>
+<script>(function(){var V='202612181040';function chk(){try{fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():V}).then(function(t){t=(t||'').trim();if(t&&t!==V&&sessionStorage.getItem('fin-upd')!==t){sessionStorage.setItem('fin-upd',t);var u=new URL(location.href);u.searchParams.set('v',t);location.replace(u.toString())}}).catch(function(){})}catch(e){}}chk();document.addEventListener('visibilitychange',function(){if(!document.hidden)chk()})})();</script>
 <script>
 'use strict';
 /* ===== Configuración ===== */
@@ -1668,7 +1669,7 @@ async function prepararHojaPatrimonio(){
   if (h[0].some(x=>!String(x||'').trim())) await patchRange(HP, 'U3:Z3', [['ESTACIONAMIENTO','HIPOTECA ACTUALIZADA AL','RECÁMARAS','TIPO','USO','% PARTICIPACIÓN']]);
 }
 const REQ = { rent:['tipo','uso','mt2','recamaras','estac','valor','compra','link','dueno','escritura','estado','renta'], desoc:['tipo','uso','mt2','recamaras','estac','valor','compra','link','dueno','escritura'], noent:['tipo','uso','mt2','recamaras','estac','valor','compra','dueno'], viv:['tipo','uso','mt2','recamaras','estac','valor','compra','dueno','escritura'], prev:['tipo','uso','mt2','recamaras','estac','compra','pagado','entrega'] };
-const vacio = (p,k) => { if (p.f && p.f[k]) return false; const r = p.raw ? p.raw[k] : String(p[k]??''); return r==='' || /^\$?\s*-?\s*$/.test(r); };
+const vacio = (p,k) => { if (p.f && p.f[k]) return false; const r = String((p.raw && p.raw[k]!==undefined) ? p.raw[k] : (p[k]??'')); return r==='' || /^\$?\s*-?\s*$/.test(r); };
 function faltanK(p){
   const out = req(p).filter(k=>vacio(p,k));
   if (p.sec!=='prev') { if (p.hipSaldo>0 && !(p.hipMes>0)) out.push('hipMes'); if (p.hipMes>0 && !(p.hipSaldo>0)) out.push('hipSaldo'); if ((p.hipMes>0||p.hipSaldo>0) && !(p.hipTiempo>0) && !(p.f&&p.f.hipTiempo) && !p.tabla) out.push('hipTiempo'); }
@@ -1691,12 +1692,24 @@ async function vLlenar(){
   const total = pend.reduce((a,x)=>a+x.ks.length,0);
   if (!total) { $('#ll').innerHTML = '<div class="card" style="color:#2E6B47">✓ No te falta ningún dato. Todo está completo.</div>'; return; }
   $('#ll').innerHTML = `<div class="card small">Te faltan <b>${total}</b> datos en <b>${pend.length}</b> propiedades. Llena los que sepas; lo que dejes vacío se queda pendiente. Si algo no aplica, escribe <b>N/A</b>.</div>
-    ${pend.map(({p,ks})=>`<div class="card" style="display:flex;flex-direction:column;gap:10px"><div class="row"><b>${esc(p.nombre)}</b><span class="small mut">${ks.length} dato${ks.length>1?'s':''}</span></div>${ks.map(k=>campoInput(p,k,'llf')).join('')}</div>`).join('')}
+    ${pend.map(({p,ks})=>`<div class="card" data-card="${p.row}" style="display:flex;flex-direction:column;gap:10px"><div class="row"><b>${esc(p.nombre)}</b><span class="small mut" data-n>${ks.length} dato${ks.length>1?'s':''}</span></div><div data-campos style="display:flex;flex-direction:column;gap:10px">${ks.map(k=>campoInput(p,k,'llf')).join('')}</div></div>`).join('')}
     <div style="position:sticky;bottom:calc(84px + env(safe-area-inset-bottom));z-index:3"><button class="btn" id="llok" style="box-shadow:0 6px 18px rgba(28,35,51,.18)">Guardar todo en mi Excel</button></div><div id="llm"></div>`;
+  // Si cambias Tipo o Uso aquí mismo (p. ej. a Comercial), los demás campos cambian al momento
+  const enVivo = card => card.querySelectorAll('select[data-k="uso"],select[data-k="tipo"]').forEach(el=>el.onchange=()=>{
+    const it = pend.find(x=>String(x.p.row)===card.dataset.card); if (!it) return; const p = it.p;
+    const vals = {}; card.querySelectorAll('[data-k]').forEach(x=>{ vals[x.dataset.k + (x.dataset.p||'')] = x.value; });
+    const q = { ...p, raw:{ ...(p.raw||{}) } }; for (const k of ['uso','tipo']) if (vals[k]) { q[k] = vals[k]; q.raw[k] = vals[k]; }
+    const ks = faltanK(q); for (const k of ['uso','tipo']) if (vals[k]!==undefined && !ks.includes(k)) ks.unshift(k);
+    const orden = campos(q).map(d=>d[1]); ks.sort((a,b)=>(orden.indexOf(a)+99*(orden.indexOf(a)<0))-(orden.indexOf(b)+99*(orden.indexOf(b)<0)));
+    it.ks = ks; it.q = q;
+    card.querySelector('[data-campos]').innerHTML = ks.map(k=>campoInput(q,k,'llf')).join('');
+    card.querySelectorAll('[data-k]').forEach(x=>{ const v = vals[x.dataset.k + (x.dataset.p||'')]; if (v!==undefined) x.value = v; });
+    card.querySelector('[data-n]').textContent = `${ks.length} dato${ks.length>1?'s':''}`; enVivo(card); });
+  $('#ll').querySelectorAll('[data-card]').forEach(enVivo);
   $('#llok').onclick = async () => {
     const b=$('#llok'); b.disabled=true; b.textContent='Guardando…'; let n=0;
     try {
-      for (const {p,ks} of pend) { const camp = campos(p);
+      for (const {p,ks,q} of pend) { const camp = campos(q||p);
         for (const k of ks) { const d = camp.find(x=>x[1]===k); if (!d) continue; const [c,,,t] = d; let v;
           if (t==='meses') { const y=$(`[data-row="${p.row}"][data-k="${k}"][data-p="y"]`).value.trim(), m=$(`[data-row="${p.row}"][data-k="${k}"][data-p="m"]`).value.trim(); if (y===''&&m==='') continue; v=(parseInt(y)||0)*12+(parseInt(m)||0); }
           else { const raw = $(`[data-row="${p.row}"][data-k="${k}"]`).value.trim(); if (raw==='') continue; v = /^n\/?a$/i.test(raw) ? 'N/A' : t==='num' ? num(raw.replace(/,/g,'')) : (t==='sel' ? raw : txtCel(raw)); }
