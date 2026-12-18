@@ -173,12 +173,13 @@ RTM.schemeSummary = c => { if (!c) return ''; const a = [];
 /* ======================= UNIDADES ======================= */
 /* Columnas que se pueden ocultar (ojito), recordadas en este dispositivo */
 RTM.hiddenCols = key => { try { return JSON.parse(localStorage.getItem('rtm_hide_'+key) || '[]'); } catch { return []; } };
+RTM.colOrder = (key, all) => { let o = []; try { o = JSON.parse(localStorage.getItem('rtm_order_'+key) || '[]'); } catch {} const ix = k => { const i = o.indexOf(k); return i < 0 ? 1000 + all.findIndex(c=>c[0]===k) : i; }; return all.slice().sort((a,b) => ix(a[0]) - ix(b[0])); };
 RTM.colPicker = (key, cols) => { const h = RTM.hiddenCols(key);
-  return `<div class="colpick"><button type="button" class="btn sm gh" data-act="colPick" data-key="${esc(key)}" aria-expanded="${tabState['cp_'+key]?'true':'false'}">👁 Columnas${h.length?` · ${h.length} oculta${h.length>1?'s':''}`:''}</button>${tabState['cp_'+key]?`<div class="chips" style="margin-top:8px">${cols.map(([k,l]) => `<button type="button" data-act="colToggle" data-key="${esc(key)}" data-v="${esc(k)}" class="${h.includes(k)?'':'on'}">${h.includes(k)?'◌':'●'} ${esc(l)}</button>`).join('')}</div>`:''}</div>`; };
+  return `<div class="colpick"><button type="button" class="btn sm gh" data-act="colPick" data-key="${esc(key)}" aria-expanded="${tabState['cp_'+key]?'true':'false'}">👁 Columnas${h.length?` · ${h.length} oculta${h.length>1?'s':''}`:''}</button>${tabState['cp_'+key]?`<div class="chips" style="margin-top:8px">${cols.map(([k,l]) => `<button type="button" data-act="colToggle" data-key="${esc(key)}" data-v="${esc(k)}" class="${h.includes(k)?'':'on'}">${h.includes(k)?'◌':'●'} ${esc(l)}</button>`).join('')}<button type="button" data-act="colReset" data-key="${esc(key)}">↺ Orden original</button></div><div class="sm mut" style="margin-top:6px">Para cambiar el orden, mantén el dedo sobre el título de una columna y arrástralo a donde la quieras.</div>`:''}</div>`; };
 RTM.unitTable = (us, opt={}) => {
   const D = RTM.D(), key = opt.project ? 'uniP' : 'uni';
   const all = [['unidad','Unidad'],['proyecto','Proyecto'],['cliente','Cliente'],['m2','m² total','n'],['precio','Precio','n'],['comercial','Comercial'],['cobranza','Cobranza'],['entrega','Entrega'],['vendedor','Vendedor']].filter(c => !(opt.project && c[0]==='proyecto'));
-  const hid = RTM.hiddenCols(key), cols = all.filter(c => c[0]==='unidad' || !hid.includes(c[0]));
+  const hid = RTM.hiddenCols(key), cols = RTM.colOrder(key, all).filter(c => c[0]==='unidad' || !hid.includes(c[0]));
   const rows = us.slice().sort((a,b)=>a.code.localeCompare(b.code,'es',{numeric:true})).map(u => { const i = D.unitInfo.get(u.id), x = i.deal;
     const cell = {
       unidad: `<td><b>${esc(u.code)}</b>${RTM.etapaPill(u.id)}${demoTag(u)}${u.ownership && u.ownership!=='comercializa'?' '+pill('Inversión propia','b'):''}${i.conflict?' '+pill('¡2 operaciones activas!','r'):''}</td>`,
@@ -191,7 +192,7 @@ RTM.unitTable = (us, opt={}) => {
       entrega: `<td>${stPill.ent(i.ent)}</td>`,
       vendedor: `<td>${x ? esc(x.salesperson || '—') : '—'}</td>` };
     return `<tr class="lk" data-go="unidad-${esc(u.id)}">${cols.map(c => cell[c[0]]).join('')}</tr>`; });
-  return (us.length ? RTM.colPicker(key, all.filter(c=>c[0]!=='unidad')) : '') + table(cols.map(c => [c[1], c[2]||'']), rows, {empty:empty('Sin unidades', 'Agrega unidades una por una o con alta masiva.')});
+  return (us.length ? RTM.colPicker(key, all.filter(c=>c[0]!=='unidad')) : '') + table(cols.map(c => [c[1], c[2]||'', c[0]]), rows, {colkey:key, empty:empty('Sin unidades', 'Agrega unidades una por una o con alta masiva.')});
 };
 V.unidades = () => {
   const D = RTM.D(), f = tabState.uf || 'todas', pf = tabState.upf || '';

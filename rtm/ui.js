@@ -86,7 +86,7 @@ RTM.stPill = {
 };
 RTM.demoTag = r => r && r.space === 'demo' ? '<span class="demo-badge">DEMO</span>' : '';
 RTM.empty = (title, text='', btn='') => `<div class="empty card"><b>${esc(title)}</b>${text?`<div>${text}</div>`:''}${btn?`<div style="margin-top:14px">${btn}</div>`:''}</div>`;
-RTM.table = (heads, rows, opt={}) => rows.length ? `<div class="tbl"><div class="scroll"><table class="${opt.stack===false?'':'stack'}"><thead><tr>${heads.map(h => `<th class="${h[1]||''}">${esc(h[0])}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div></div>` : (opt.empty || RTM.empty('Sin registros'));
+RTM.table = (heads, rows, opt={}) => rows.length ? `<div class="tbl"><div class="scroll"><table class="${opt.stack===false?'':'stack'}"${opt.colkey?` data-colkey="${esc(opt.colkey)}"`:''}><thead><tr>${heads.map(h => `<th class="${h[1]||''}"${h[2]?` data-col="${esc(h[2])}"`:''}>${esc(h[0])}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div></div>` : (opt.empty || RTM.empty('Sin registros'));
 RTM.kv = pairs => `<dl class="kv">${pairs.filter(p => p).map(([k,v]) => `<dt>${esc(k)}</dt><dd>${v ?? '—'}</dd>`).join('')}</dl>`;
 
 /* WhatsApp: mensaje preparado, el usuario lo revisa y envía */

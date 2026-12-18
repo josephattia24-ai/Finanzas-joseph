@@ -37,6 +37,7 @@ const run = (el, ev) => {
   if (act === 'chip') { RTM.tabState[el.dataset.key] = el.dataset.v; if (RTM.route().id && RTM.route().base==='cobranza') { location.hash = 'cobranza'; } RTM.render(); return; }
   if (act === 'colPick') { const k = 'cp_'+el.dataset.key; RTM.tabState[k] = !RTM.tabState[k]; RTM.render(); return; }
   if (act === 'colToggle') { const k = el.dataset.key, v = el.dataset.v; const h = RTM.hiddenCols(k); const n = h.includes(v) ? h.filter(x=>x!==v) : h.concat([v]); try { localStorage.setItem('rtm_hide_'+k, JSON.stringify(n)); } catch {} RTM.render(); return; }
+  if (act === 'colReset') { try { localStorage.removeItem('rtm_order_'+el.dataset.key); localStorage.removeItem('rtm_hide_'+el.dataset.key); } catch {} RTM.render(); return; }
   if (act === 'navToggle') { document.body.classList.toggle('navmin'); RTM._navOpen = !document.body.classList.contains('navmin'); return; }
   if (act === 'setf') { RTM.tabState[el.dataset.key] = el.value; RTM.render(); return; }
   if (act === 'kpi') { RTM.kpiDetail(el.dataset.k); return; }
@@ -110,4 +111,29 @@ document.addEventListener('click', e => { const b = e.target.closest('[data-act=
 async function loadNames() { if (!S.user || !S.user.profiles) return; try { const ids = [...new Set(RTM.all('audit').map(a=>a.by).concat(RTM.all('activity').map(a=>a.by)).filter(Boolean))].slice(0,100); if (!ids.length) return; const ps = await S.user.profiles(ids); Object.entries(ps||{}).forEach(([k,v]) => { if (v && v.name) S.names[k] = v.name; }); RTM.render(); } catch {} }
 // cambia de día a medianoche CDMX sin recargar
 setInterval(() => { if (ready && RTM._day !== RTM.today()) { RTM._day = RTM.today(); RTM.bump(); } }, 60000);
+})();
+
+/* Arrastrar títulos de columna para cambiar el orden (dedo o mouse) */
+(() => { let d = null;
+  const clear = () => { document.querySelectorAll('th.droptarget').forEach(t => t.classList.remove('droptarget')); };
+  document.addEventListener('pointerdown', e => { const th = e.target.closest('th[data-col]'); if (!th || e.button > 0) return; const t = th.closest('table[data-colkey]'); if (!t) return;
+    d = { th, t, x:e.clientX, y:e.clientY, on:false, timer:null, ghost:null };
+    if (e.pointerType !== 'mouse') d.timer = setTimeout(() => { if (d) start(e.clientX, e.clientY); }, 250); });
+  const start = (x, y) => { d.on = true; d.th.classList.add('dragging'); const g = document.createElement('div'); g.className = 'colghost'; g.textContent = d.th.textContent; document.body.appendChild(g); d.ghost = g; move(x, y); if (navigator.vibrate) try { navigator.vibrate(10); } catch {} };
+  const move = (x, y) => { d.ghost.style.left = x + 'px'; d.ghost.style.top = y + 'px'; clear(); const el = document.elementFromPoint(x, y); const tg = el && el.closest && el.closest('th[data-col]'); if (tg && tg !== d.th && tg.closest('table') === d.t) tg.classList.add('droptarget'); };
+  document.addEventListener('pointermove', e => { if (!d) return; const dx = Math.abs(e.clientX - d.x), dy = Math.abs(e.clientY - d.y);
+    if (!d.on) { if (e.pointerType === 'mouse' && dx + dy > 6) start(e.clientX, e.clientY); else if (e.pointerType !== 'mouse' && dx + dy > 10) { clearTimeout(d.timer); d = null; } return; }
+    e.preventDefault(); move(e.clientX, e.clientY); }, {passive:false});
+  const end = e => { if (!d) return; clearTimeout(d.timer); const was = d; d = null; if (!was.on) return; was.th.classList.remove('dragging'); was.ghost && was.ghost.remove();
+    const tg = document.querySelector('th.droptarget'); clear(); if (!tg) return;
+    const key = was.t.dataset.colkey, ths = [...was.t.querySelectorAll('thead th[data-col]')].map(t => t.dataset.col);
+    const src = was.th.dataset.col, dst = tg.dataset.col, si = ths.indexOf(src), di = ths.indexOf(dst);
+    ths.splice(si, 1); ths.splice(di, 0, src);
+    let prev = []; try { prev = JSON.parse(localStorage.getItem('rtm_order_'+key) || '[]'); } catch {}
+    const order = ths.concat(prev.filter(k => !ths.includes(k)));
+    try { localStorage.setItem('rtm_order_'+key, JSON.stringify(order)); } catch {}
+    RTM.render(); };
+  document.addEventListener('pointerup', end); document.addEventListener('pointercancel', e => { if (d && !d.on) { clearTimeout(d.timer); d = null; } else end(e); });
+  document.addEventListener('touchmove', e => { if (d && d.on) e.preventDefault(); }, {passive:false});
+  document.addEventListener('contextmenu', e => { if (e.target.closest('th[data-col]')) e.preventDefault(); });
 })();
