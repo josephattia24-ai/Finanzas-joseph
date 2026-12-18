@@ -82,6 +82,8 @@ nav.tab .fab{width:60px;height:60px;margin-top:-30px;border-radius:30px;backgrou
 .center{min-height:80vh;display:flex;flex-direction:column;justify-content:center;gap:16px;padding:24px}
 .spin{width:28px;height:28px;border:3px solid #E2DACB;border-top-color:var(--gr);border-radius:50%;animation:s 1s linear infinite;margin:0 auto}
 @keyframes s{to{transform:rotate(360deg)}}
+.pulso{width:12px;height:12px;border-radius:6px;background:var(--err);display:inline-block;animation:pu 1s ease-in-out infinite}
+@keyframes pu{0%,100%{transform:scale(.7);opacity:.6}50%{transform:scale(1.25);opacity:1}}
 .warn{background:#FBF5E6;border:1px solid #E6D3A3;border-radius:12px;padding:12px;font-size:13px}
 a{color:var(--gd)}
 #printbox{display:none}
@@ -90,7 +92,7 @@ a{color:var(--gd)}
 </head>
 <body>
 <div id="app"></div>
-<script>(function(){var V='202612181110';function chk(){try{fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():V}).then(function(t){t=(t||'').trim();if(t&&t!==V&&sessionStorage.getItem('fin-upd')!==t){sessionStorage.setItem('fin-upd',t);var u=new URL(location.href);u.searchParams.set('v',t);location.replace(u.toString())}}).catch(function(){})}catch(e){}}chk();document.addEventListener('visibilitychange',function(){if(!document.hidden)chk()})})();</script>
+<script>(function(){var V='202612181130';function chk(){try{fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():V}).then(function(t){t=(t||'').trim();if(t&&t!==V&&sessionStorage.getItem('fin-upd')!==t){sessionStorage.setItem('fin-upd',t);var u=new URL(location.href);u.searchParams.set('v',t);location.replace(u.toString())}}).catch(function(){})}catch(e){}}chk();document.addEventListener('visibilitychange',function(){if(!document.hidden)chk()})})();</script>
 <script>
 'use strict';
 /* ===== Configuración ===== */
@@ -777,7 +779,7 @@ async function contextoIA(){
   const [, deu, sob, pro, hip] = await Promise.all([
     Promise.all(MESES.map((_,i)=>loadMonth(i))),
     (S.deudas ? Promise.resolve(S.deudas) : deudasLeer()).catch(()=>null),
-    sobresLeer().catch(()=>null), propiedadesLeer().catch(()=>null), tablasHipLeer().catch(()=>null) ]);
+    sobresLeer().catch(()=>null), (DEMO ? Promise.resolve(S.props||null) : propiedadesLeer()).catch(()=>null), tablasHipLeer().catch(()=>null) ]);
   const meses = MESES.map((m,i)=>{ const R=(S.resumen||[])[i]||{}; const c={}; for (const T of TIPOS) for (const r of S.months[i][T.k].rows) { const k=`${T.l}:${r.cat||'Por clasificar'}`; c[k]=Math.round((c[k]||0)+r.monto); } return { mes:m, ingresos:Math.round(R.INGRESOS||0), pagos:Math.round(R.PAGOS||0), resultado_ingresos_menos_pagos:Math.round((R.INGRESOS||0)-(R.PAGOS||0)), gastos:Math.round(R.GASTOS||0), donativos:Math.round(R.DONATIVOS||0), ahorros:Math.round(R.AHORROS||0), por_categoria:c }; });
   // Todos los movimientos, compactos: mes|fecha|tipo|categoría|descripción|cuenta|monto
   const movs = []; for (let i=0;i<12;i++) { const L=[]; for (const T of TIPOS) for (const r of S.months[i][T.k].rows) L.push(`${r.fecha?r.fecha.getDate():''}|${T.l[0]}|${r.cat||'?'}|${String(r.desc).slice(0,42)}|${r.cuenta}|${Math.round(r.monto)}`); if (L.length) movs.push(`# ${MESES[i]}`, ...L); }
@@ -801,50 +803,156 @@ async function claudeVivo(messages, system, onText){
         if (ev.type==='error') throw new Error('IA: '+(ev.error&&ev.error.message||'error')); } catch(e) { if (/^IA:/.test(e.message)) throw e; } } }
   return out;
 }
+/* ===== Voz: escuchar (micrófono) y hablar ===== */
 function desbloquearVoz(){ try{ if(!S.vozOk && window.speechSynthesis){ const u=new SpeechSynthesisUtterance(' '); u.volume=0; speechSynthesis.speak(u); S.vozOk=true; } }catch(e){} }
-function hablar(t){
-  if (!ls.get('voz', false) || !window.speechSynthesis) return;
-  try {
-    const limpio = String(t).replace(/[*_#`>|]/g,'').replace(/\$\s?([\d,]+(\.\d+)?)/g,'$1 pesos').replace(/\n+/g,'. ');
-    speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(limpio); u.lang='es-MX';
-    const v = speechSynthesis.getVoices().find(v=>/es-MX/i.test(v.lang)) || speechSynthesis.getVoices().find(v=>/^es/i.test(v.lang)); if (v) u.voice = v;
-    speechSynthesis.speak(u);
-  } catch(e) {}
-}
-async function vChat(){
-  S.chat = S.chat || [];
-  shell(`<header class="top"><div><div class="eyebrow">Inteligencia artificial</div><h1>Pregúntale a tus finanzas</h1></div></header>
-  <div class="pad narrow" style="display:flex;flex-direction:column;gap:10px">
-   ${ls.get('aikey')?'':'<div class="warn small">Pega tu clave de IA en Ajustes para usar el chat.</div>'}
-   <div id="cl" style="display:flex;flex-direction:column;gap:8px">${S.chat.length?S.chat.map(m=>`<div class="card" style="${m.role==='user'?'align-self:flex-end;background:#EEF2FA;border-color:#D3DCEE;max-width:85%':'max-width:95%'};white-space:pre-wrap;font-size:14px">${esc(m.content)}</div>`).join(''):`<div class="small mut">Ejemplos: “¿Cuánto gasté en octubre?”, “¿En qué categoría gasté más este año?”, “¿Cuánto me quedó (ingresos − pagos) en el primer semestre?”, “¿Cuánto llevo de maaser?”</div>`}</div>
-   <div style="display:flex;gap:8px"><button class="btn sm" id="mic" aria-label="Hablar" style="width:48px;min-width:48px;padding:0;display:flex;align-items:center;justify-content:center;background:${S.escuchando?'var(--err)':'var(--gr)'}">${svg('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',22)}</button><input class="in" id="qq" placeholder="${S.escuchando?'Te escucho…':'Escribe o toca el micrófono'}" autocomplete="off"><button class="btn sm" id="sq" style="width:auto;padding:0 18px">Enviar</button></div>
-   <label class="small" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="voz" ${ls.get('voz',false)?'checked':''} style="width:18px;height:18px;accent-color:var(--gr)"> Contestarme en voz alta</label>
-  </div>`);
-  const send = async ()=>{ const q=$('#qq').value.trim(); if(!q) return; S.chat.push({ role:'user', content:q }); vChat(); const cl=$('#cl');
-    cl.insertAdjacentHTML('beforeend','<div class="card" id="vivo" style="max-width:95%;white-space:pre-wrap;font-size:14px"><div class="spin"></div><div class="small mut" id="vivoT">Revisando tus datos…</div></div>'); scrollTo(0, document.body.scrollHeight);
-    try {
-      if (!S.ctxIA || Date.now()-S.ctxIA.t > 5*60000) S.ctxIA = { t:Date.now(), txt: await contextoIA() };
-      const sys = `Eres el asistente financiero personal de Joseph (Ciudad de México). Responde en español mexicano, corto, directo y con cifras en pesos con comas. Piensa con cuidado antes de dar números: suma y filtra usando la lista de MOVIMIENTOS cuando pregunten por algo específico (un comercio, una cuenta, una fecha). "Resultado" del mes = ingresos − pagos. Puedes comparar meses, detectar gastos raros o repetidos, y explicar deudas, sobres, propiedades e hipotecas. Usa SOLO estos datos de su Excel ${S.year}; si algo no está, dilo. No uses tablas markdown largas.\nDATOS: ${S.ctxIA.txt}`;
-      let ultimo = 0; const ans = await claudeVivo(S.chat.map(m=>({role:m.role, content:m.content})), sys, t=>{ const v=$('#vivo'); if(!v) return; v.textContent = t; if (Date.now()-ultimo>300) { ultimo=Date.now(); scrollTo(0, document.body.scrollHeight); } });
-      S.chat.push({ role:'assistant', content:ans }); hablar(ans); } catch(e) { S.chat.push({ role:'assistant', content:'⚠ '+e.message }); }
-    vChat(); scrollTo(0, document.body.scrollHeight); };
-  $('#sq').onclick=send; $('#qq').onkeydown=e=>{ if(e.key==='Enter') send(); };
-  $('#voz').onchange=e=>{ ls.set('voz', e.target.checked); if(e.target.checked) desbloquearVoz(); else try{speechSynthesis.cancel()}catch(_){} };
-  $('#mic').onclick=()=>{
-    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SR) return toast('Aquí no se puede dictar. Usa el micrófono de tu teclado.', true);
-    desbloquearVoz(); try{ speechSynthesis.cancel(); }catch(_){}
-    if (S.rec) { S.rec.stop(); return; }
-    const rec = new SR(); S.rec = rec; rec.lang='es-MX'; rec.interimResults=true; rec.continuous=false; let txt='';
-    rec.onresult = e => { txt = [...e.results].map(r=>r[0].transcript).join(' '); const q=$('#qq'); if(q) q.value = txt; };
-    rec.onerror = e => { if (e.error==='not-allowed' || e.error==='service-not-allowed') toast('Dale permiso al micrófono para poder hablarle.', true); };
-    rec.onend = () => { S.rec=null; S.escuchando=false; const m=$('#mic'); if(m) m.style.background='var(--gr)'; const q=$('#qq'); if(q) q.placeholder='Escribe o toca el micrófono'; if (txt.trim()) send(); };
-    S.escuchando=true; $('#mic').style.background='var(--err)'; $('#qq').placeholder='Te escucho…'; $('#qq').value='';
-    try { rec.start(); } catch(e) { S.rec=null; S.escuchando=false; toast('No pude usar el micrófono: '+e.message, true); }
+/* Escucha continua: no te corta en las pausas. Termina cuando dejas de hablar ~2 seg, o cuando tocas "Listo". */
+function escuchar(o){
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) { toast('Este navegador no deja usar el micrófono aquí. Usa el micrófono de tu teclado.', true); return null; }
+  callarVoz(); desbloquearVoz();
+  const O = { base:'', texto:'', activo:true, rec:null, timer:null, reinicios:0, hecho:false, hablo:false };
+  const fin = () => { if (O.hecho) return; O.hecho = true; clearTimeout(O.timer); S.oido = null; o.onFin && o.onFin(O.texto.trim()); };
+  const terminar = () => { O.activo = false; clearTimeout(O.timer); try { O.rec && O.rec.stop(); } catch(e) {} setTimeout(fin, 1200); };
+  const silencio = ms => { clearTimeout(O.timer); O.timer = setTimeout(terminar, ms); };
+  const arrancar = () => {
+    const rec = new SR(); O.rec = rec; rec.lang = 'es-MX'; rec.continuous = true; rec.interimResults = true; rec.maxAlternatives = 1;
+    rec.onresult = e => { let t = ''; for (let i=0;i<e.results.length;i++) t += e.results[i][0].transcript + ' ';
+      O.texto = (O.base + ' ' + t).replace(/\s+/g,' ').trim(); O.hablo = true; o.onUpdate && o.onUpdate(O.texto); silencio(o.silencio || 2300); };
+    rec.onerror = e => { if (/not-allowed|service-not-allowed/.test(e.error)) { O.activo = false; toast('Dale permiso al micrófono: en tu iPhone, Ajustes → Safari → Micrófono → Permitir.', true); } };
+    rec.onend = () => { O.base = O.texto; if (O.activo && O.reinicios++ < 25) { try { arrancar(); return; } catch(e) {} } fin(); };
+    rec.start();
   };
-  if (!S.escuchando) $('#qq').focus();
+  try { arrancar(); } catch(e) { toast('No pude usar el micrófono: ' + e.message, true); return null; }
+  silencio(9000); // si no dices nada en 9 seg, se apaga
+  O.terminar = terminar; O.cancelar = () => { o.onFin = null; terminar(); };
+  S.oido = O; return O;
+}
+/* Voces: escoge la mejor voz en español instalada (las "Mejorada"/"Premium" suenan mucho más naturales) */
+function vocesEs(){ try { return speechSynthesis.getVoices().filter(v=>/^es/i.test(v.lang)); } catch(e) { return []; } }
+function puntajeVoz(v){ let p = 0; if (/es-MX/i.test(v.lang)) p += 50; else if (/es-US|es-419/i.test(v.lang)) p += 30; else if (/es-ES/i.test(v.lang)) p += 10;
+  if (/premium|mejorad|enhanced|neural|natural/i.test(v.name)) p += 40; if (/paulina|m[oó]nica|siri|jorge|juan|google/i.test(v.name)) p += 10; if (/eddy|flo|grandma|grandpa|reed|rocko|sandy|shelley|albert|bad news|bells|boing|bubbles|cellos|good news|jester|organ|superstar|trinoids|whisper|wobble|zarvox/i.test(v.name)) p -= 60; return p; }
+function mejorVoz(){ const L = vocesEs(); const pref = ls.get('vozNombre',''); return L.find(v=>v.name===pref) || L.sort((a,b)=>puntajeVoz(b)-puntajeVoz(a))[0] || null; }
+function textoParaVoz(t){
+  return String(t).replace(/```grafica[\s\S]*?(```|$)/g,' ').replace(/```[\s\S]*?```/g,' ')
+    .replace(/\*\*|__|[*_#`>|]/g,'').replace(/^\s*[-•]\s+/gm,'')
+    .replace(/\$\s?([\d,.]+)\s?M\b/g,'$1 millones de pesos').replace(/\$\s?([\d,]+(?:\.\d+)?)/g,'$1 pesos').replace(/\bMXN\b/g,'pesos').replace(/\bUSD\b/g,'dólares')
+    .replace(/(\d)\s?%/g,'$1 por ciento').replace(/[−–]\s?(?=\d)/g,'menos ').replace(/·/g,', ').replace(/→/g,', ').replace(/\n+/g,'. ').replace(/([.!?])\s*\.(\s|$)/g,'$1$2').replace(/\s+/g,' ').trim();
+}
+function callarVoz(){ try { S.hablando = false; speechSynthesis.cancel(); } catch(e) {} const b=$('#calla'); if (b) b.style.display='none'; }
+function hablar(t, alTerminar){
+  if (!ls.get('voz', false) || !window.speechSynthesis) return alTerminar && alTerminar();
+  try {
+    speechSynthesis.cancel();
+    const limpio = textoParaVoz(t); if (!limpio) return alTerminar && alTerminar();
+    // iPhone corta textos largos: se lee por frases
+    const frases = []; for (const f of limpio.split(/(?<=[.!?¿¡;:])\s+/)) { if (!f.trim()) continue; if (frases.length && (frases[frases.length-1] + ' ' + f).length < 180) frases[frases.length-1] += ' ' + f; else frases.push(f); }
+    const v = mejorVoz(); S.hablando = true; const b=$('#calla'); if (b) b.style.display='';
+    frases.forEach((f,i)=>{ const u = new SpeechSynthesisUtterance(f); u.lang = v ? v.lang : 'es-MX'; if (v) u.voice = v; u.rate = +ls.get('vozVel', 1.05); u.pitch = 1;
+      if (i === frases.length-1) u.onend = () => { if (!S.hablando) return; S.hablando = false; const bb=$('#calla'); if (bb) bb.style.display='none'; alTerminar && alTerminar(); };
+      speechSynthesis.speak(u); });
+  } catch(e) { alTerminar && alTerminar(); }
+}
+try { speechSynthesis.onvoiceschanged = () => { const s=$('#vozSel'); if (s && S.view==='chat') s.innerHTML = opcionesVoz(); }; } catch(e) {}
+function opcionesVoz(){ const L = vocesEs().sort((a,b)=>puntajeVoz(b)-puntajeVoz(a)); const cur = (mejorVoz()||{}).name;
+  return L.length ? L.map(v=>`<option value="${esc(v.name)}" ${v.name===cur?'selected':''}>${esc(v.name)} (${esc(v.lang)})</option>`).join('') : '<option>Voz del sistema</option>'; }
+
+/* ===== Gráficas dentro del chat ===== */
+const COLS_G = ['#1F3C88','#C9A961','#2E6B47','#B4442C','#6B7FB8','#8C6D3F','#4E9A6B','#7A5C9E'];
+function fmtG(v, f){ return f==='porcentaje' ? (Math.round(v*10)/10)+'%' : f==='numero' ? (+v).toLocaleString('es-MX') : (Math.abs(v)>=1e6 ? fmtM(v) : fmt(v)); }
+function graficaHTML(g){
+  try {
+    const et = (g.etiquetas||[]).map(String), ser = (g.series||[]).filter(s=>s && Array.isArray(s.valores)).slice(0,4); if (!et.length || !ser.length) return '';
+    const f = g.formato || 'pesos', tipo = g.tipo || 'barras';
+    const titulo = g.titulo ? `<b class="small">${esc(g.titulo)}</b>` : '';
+    const ley = ser.length>1 ? `<div class="row small" style="justify-content:flex-start;gap:12px;flex-wrap:wrap">${ser.map((s,i)=>`<span><i style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${COLS_G[i]}"></i> ${esc(s.nombre||'')}</span>`).join('')}</div>` : '';
+    const caja = inner => `<div class="card" style="display:flex;flex-direction:column;gap:8px;padding:12px;margin-top:4px;white-space:normal">${titulo}${inner}${ley}</div>`;
+    if (tipo==='linea' || (tipo==='columnas' && et.length>8)) {
+      const W=340, H=190, L=8, R=8, T=16, B=24; const all = ser.flatMap(s=>s.valores.map(Number)); const mx = Math.max(0, ...all), mn = Math.min(0, ...all), rg = (mx-mn)||1;
+      const x = i => L + (et.length<2 ? (W-L-R)/2 : i*(W-L-R)/(et.length-1)), y = v => T + (H-T-B)*(1-(v-mn)/rg);
+      const grid = [0,0.5,1].map(q=>{ const v=mn+rg*q; return `<line x1="${L}" x2="${W-R}" y1="${y(v)}" y2="${y(v)}" stroke="#EFE9DF"/><text x="${L}" y="${y(v)-3}" font-size="9" fill="#888">${fmtG(v,f)}</text>`; }).join('');
+      const lin = ser.map((s,si)=>`<polyline points="${s.valores.map((v,i)=>`${x(i).toFixed(1)},${y(+v).toFixed(1)}`).join(' ')}" fill="none" stroke="${COLS_G[si]}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>`+s.valores.map((v,i)=>`<circle cx="${x(i).toFixed(1)}" cy="${y(+v).toFixed(1)}" r="3" fill="${COLS_G[si]}"/>`).join('')).join('');
+      const paso = Math.ceil(et.length/8); const lab = et.map((e,i)=> i%paso ? '' : `<text x="${x(i)}" y="${H-7}" font-size="9.5" fill="#666" text-anchor="middle">${esc(e.slice(0,6))}</text>`).join('');
+      return caja(`<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto" role="img" aria-label="${esc(g.titulo||'Gráfica')}">${grid}${lin}${lab}</svg>`);
+    }
+    if (tipo==='columnas') {
+      const W=340, H=190, L=8, R=8, T=18, B=24; const all = ser.flatMap(s=>s.valores.map(Number)); const mx = Math.max(1, ...all.map(Math.abs));
+      const gw = (W-L-R)/et.length, bw = Math.min(28, (gw-6)/ser.length); const y0 = H-B, y = v => (H-T-B)*Math.abs(v)/mx;
+      const bars = et.map((e,i)=>ser.map((s,si)=>{ const v=+s.valores[i]||0, h=y(v), xx=L+i*gw+(gw-bw*ser.length)/2+si*bw; return `<rect x="${xx.toFixed(1)}" y="${(y0-h).toFixed(1)}" width="${(bw-2).toFixed(1)}" height="${h.toFixed(1)}" rx="3" fill="${v<0?'#B4442C':COLS_G[si]}"/>${ser.length===1?`<text x="${(xx+bw/2-1).toFixed(1)}" y="${(y0-h-4).toFixed(1)}" font-size="9" fill="#333" text-anchor="middle">${fmtG(v,f)}</text>`:''}`; }).join('')+`<text x="${(L+i*gw+gw/2).toFixed(1)}" y="${H-7}" font-size="9.5" fill="#666" text-anchor="middle">${esc(e.slice(0,8))}</text>`).join('');
+      return caja(`<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto" role="img" aria-label="${esc(g.titulo||'Gráfica')}"><line x1="${L}" x2="${W-R}" y1="${y0}" y2="${y0}" stroke="#DDD"/>${bars}</svg>`);
+    }
+    // barras horizontales (y "pastel" se muestra como barras con % del total: se lee mucho mejor en el celular)
+    const s0 = ser[0]; const vals = s0.valores.map(Number); const tot = vals.reduce((a,b)=>a+Math.abs(b),0)||1; const mx = Math.max(1, ...vals.map(Math.abs));
+    const filas = et.map((e,i)=>{ const v = vals[i]||0; const pct = tipo==='pastel' ? ` <span class="mut">(${Math.round(Math.abs(v)/tot*100)}%)</span>` : '';
+      return `<div style="display:flex;flex-direction:column;gap:3px"><div class="row small"><span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(e)}</span><b class="num" style="white-space:nowrap">${fmtG(v,f)}${pct}</b></div><div class="track"><i style="width:${(Math.abs(v)/mx*100).toFixed(1)}%;background:${v<0?'#B4442C':COLS_G[tipo==='pastel'?i%COLS_G.length:0]}"></i></div></div>`; }).join('');
+    return caja(`<div style="display:flex;flex-direction:column;gap:8px">${filas}</div>`);
+  } catch(e) { return ''; }
+}
+/* Texto del chat con negritas, viñetas y gráficas */
+function mensajeHTML(t, enVivo){
+  const partes = String(t).split(/```grafica\s*([\s\S]*?)(?:```|$)/); let h = '';
+  partes.forEach((p,i)=>{ if (i%2) { const cerrado = String(t).indexOf('```', String(t).indexOf(p)+p.length) >= 0 || !enVivo; let g=null; if (cerrado) try { g = JSON.parse(p); } catch(e) {}
+      h += g ? graficaHTML(g) : (enVivo ? '<div class="small mut" style="padding:8px 0">📊 Armando la gráfica…</div>' : ''); return; }
+    h += esc(p.replace(/^\n+|\n+$/g,'')).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/^\s*[-•]\s+/gm,'• '); });
+  return h;
 }
 
+const SYS_CHAT = () => `Eres el asistente financiero personal de Joseph (Ciudad de México). Responde en español mexicano, corto, directo y con cifras en pesos con comas. Piensa con cuidado antes de dar números: suma y filtra usando la lista de MOVIMIENTOS cuando pregunten por algo específico (un comercio, una cuenta, una fecha). "Resultado" del mes = ingresos − pagos. Puedes comparar meses, detectar gastos raros o repetidos, y explicar deudas, sobres, propiedades e hipotecas. Usa SOLO estos datos de su Excel ${S.year}; si algo no está, dilo. No uses tablas markdown.
+Muchas veces Joseph te habla por voz y escucha tu respuesta en voz alta: escribe frases naturales y cortas, sin símbolos raros, máximo 5 o 6 líneas de texto.
+GRÁFICAS: cuando la respuesta compare cantidades (por mes, por categoría, por cuenta, por propiedad, sobres, deudas) o muestre una tendencia, agrega UNA gráfica al final con exactamente este formato:
+\`\`\`grafica
+{"tipo":"barras|columnas|linea|pastel","titulo":"...","formato":"pesos|porcentaje|numero","etiquetas":["..."],"series":[{"nombre":"...","valores":[123]}]}
+\`\`\`
+Usa "linea" para evolución en el tiempo, "columnas" para comparar pocos meses o varias series, "barras" para rankings (máximo 12 renglones, de mayor a menor) y "pastel" para ver cómo se reparte un total. Los valores son números sin comas ni signos. Si la pregunta es de un solo dato, no pongas gráfica. Nunca menciones el formato de la gráfica en tu texto.
+DATOS: ${S.ctxIA.txt}`;
+
+async function vChat(){
+  S.chat = S.chat || [];
+  const conv = ls.get('vozConv', false);
+  shell(`<header class="top"><div><div class="eyebrow">Inteligencia artificial</div><h1>Pregúntale a tus finanzas</h1></div>${S.chat.length?'<button class="chip" id="nuevo">Nueva</button>':''}</header>
+  <div class="pad narrow" style="display:flex;flex-direction:column;gap:10px">
+   ${ls.get('aikey')?'':'<div class="warn small">Pega tu clave de IA en Ajustes para usar el chat.</div>'}
+   <div id="cl" style="display:flex;flex-direction:column;gap:8px">${S.chat.length?S.chat.map(m=>`<div class="card" style="${m.role==='user'?'align-self:flex-end;background:#EEF2FA;border-color:#D3DCEE;max-width:85%':'max-width:100%;width:100%;box-sizing:border-box'};white-space:pre-wrap;font-size:15px;line-height:1.45">${m.role==='user'?esc(m.content):mensajeHTML(m.content)}</div>`).join(''):`<div class="small mut">Toca el micrófono y pregúntale con tu voz. Ejemplos: “¿Cuánto gasté en octubre?”, “Compárame mis gastos por mes”, “¿En qué categorías gasto más?”, “¿Qué hipoteca me conviene abonar?”</div>`}</div>
+   <div id="oyendo" style="display:none" class="card"><div class="row"><b style="display:flex;align-items:center;gap:8px"><span class="pulso"></span> Te escucho…</b><button class="chip" id="cancelaO">Cancelar</button></div><div id="oyendoT" style="font-size:17px;line-height:1.4;min-height:24px;color:var(--tx)"></div><button class="btn" id="listoO">Listo, pregúntale</button></div>
+   <div style="display:flex;gap:8px;align-items:center"><button class="btn" id="mic" aria-label="Hablar" style="width:64px;min-width:64px;height:64px;border-radius:32px;padding:0;display:flex;align-items:center;justify-content:center;background:var(--gr)">${svg('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',28)}</button><input class="in" id="qq" placeholder="Escribe tu pregunta" autocomplete="off"><button class="btn sm" id="sq" style="width:auto;padding:0 16px">Enviar</button></div>
+   <button class="btn sm ghost" id="calla" style="display:${S.hablando?'':'none'}">■ Callar</button>
+   <div class="card small" style="display:flex;flex-direction:column;gap:8px">
+     <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="voz" ${ls.get('voz',false)?'checked':''} style="width:20px;height:20px;accent-color:var(--gr)"> Contestarme en voz alta</label>
+     <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="conv" ${conv?'checked':''} style="width:20px;height:20px;accent-color:var(--gr)"> Modo plática: después de contestarme, vuelve a escucharme</label>
+     <div id="vozOpc" style="display:${ls.get('voz',false)?'flex':'none'};flex-direction:column;gap:8px">
+       <label class="f">Voz<select class="in" id="vozSel" style="height:40px;font-size:14px">${opcionesVoz()}</select></label>
+       <label class="f">Velocidad<select class="in" id="vozVel" style="height:40px;font-size:14px">${[[0.9,'Lenta'],[1,'Normal'],[1.05,'Un poco rápida'],[1.15,'Rápida']].map(([v,l])=>`<option value="${v}" ${+ls.get('vozVel',1.05)===v?'selected':''}>${l}</option>`).join('')}</select></label>
+       <button class="btn sm ghost" id="probar">▶ Probar voz</button>
+       <span class="mut">¿Suena robótica? En tu iPhone: Ajustes → Accesibilidad → Contenido leído → Voces → Español (México) → descarga <b>Paulina (Mejorada)</b> o <b>Premium</b>. Luego escógela aquí.</span>
+     </div></div>
+  </div>`);
+  const cl = $('#cl');
+  const send = async (qq)=>{ const q=(qq!=null?qq:$('#qq').value).trim(); if(!q) return; callarVoz(); S.chat.push({ role:'user', content:q }); vChat(); const cl=$('#cl');
+    cl.insertAdjacentHTML('beforeend','<div class="card" id="vivo" style="width:100%;box-sizing:border-box;white-space:pre-wrap;font-size:15px;line-height:1.45"><div class="spin"></div><div class="small mut" style="text-align:center;margin-top:6px">Revisando tus datos…</div></div>'); scrollTo(0, document.body.scrollHeight);
+    let ans = '';
+    try {
+      if (!S.ctxIA || Date.now()-S.ctxIA.t > 5*60000) S.ctxIA = { t:Date.now(), txt: await contextoIA() };
+      let ultimo = 0; ans = await claudeVivo(S.chat.map(m=>({role:m.role, content:m.content})), SYS_CHAT(), t=>{ const v=$('#vivo'); if(!v) return; v.innerHTML = mensajeHTML(t, true); if (Date.now()-ultimo>300) { ultimo=Date.now(); scrollTo(0, document.body.scrollHeight); } });
+      S.chat.push({ role:'assistant', content:ans }); } catch(e) { S.chat.push({ role:'assistant', content:'⚠ '+e.message }); ans=''; }
+    vChat(); scrollTo(0, document.body.scrollHeight);
+    if (ans) hablar(ans, ()=>{ if (ls.get('vozConv',false) && S.view==='chat') setTimeout(()=>{ if (S.view==='chat' && !S.oido) oir(); }, 400); });
+  };
+  const oir = () => {
+    if (S.oido) { S.oido.terminar(); return; }
+    const box=$('#oyendo'), tx=$('#oyendoT'); if (!box) return;
+    const O = escuchar({ onUpdate: t => { const x=$('#oyendoT'); if (x) x.textContent = t; },
+      onFin: t => { const b=$('#oyendo'); if (b) b.style.display='none'; const m=$('#mic'); if (m) m.style.background='var(--gr)'; if (t) send(t); } });
+    if (!O) return; box.style.display=''; tx.textContent=''; $('#mic').style.background='var(--err)'; box.scrollIntoView({ block:'center' });
+  };
+  $('#sq').onclick=()=>send(); $('#qq').onkeydown=e=>{ if(e.key==='Enter') send(); };
+  $('#mic').onclick=oir; $('#listoO').onclick=()=>S.oido&&S.oido.terminar(); $('#cancelaO').onclick=()=>{ if(S.oido) S.oido.cancelar(); $('#oyendo').style.display='none'; $('#mic').style.background='var(--gr)'; };
+  $('#calla').onclick=callarVoz;
+  const nv=$('#nuevo'); if (nv) nv.onclick=()=>{ callarVoz(); S.chat=[]; vChat(); };
+  $('#voz').onchange=e=>{ ls.set('voz', e.target.checked); $('#vozOpc').style.display = e.target.checked?'flex':'none'; if(e.target.checked) desbloquearVoz(); else callarVoz(); };
+  $('#conv').onchange=e=>{ ls.set('vozConv', e.target.checked); if (e.target.checked && !ls.get('voz',false)) { ls.set('voz', true); $('#voz').checked = true; $('#vozOpc').style.display='flex'; } };
+  $('#vozSel').onchange=e=>ls.set('vozNombre', e.target.value);
+  $('#vozVel').onchange=e=>ls.set('vozVel', +e.target.value);
+  $('#probar').onclick=()=>{ desbloquearVoz(); const was = ls.get('voz',false); ls.set('voz', true); hablar('Hola Joseph. Este mes te quedaron 18,169 pesos. ¿Quieres que te compare con el mes pasado?'); ls.set('voz', was); };
+}
 
 
 function movsMes(i){ const m=S.months[i]; if(!m) return []; return TIPOS.flatMap(T=>m[T.k].rows).filter(r=>r.monto); }
@@ -1974,6 +2082,7 @@ function captura(){
     sh.innerHTML = `<div class="panel" role="dialog" aria-label="Nuevo movimiento">
      <div class="row"><button class="chip" data-x aria-label="Cerrar" style="width:44px;height:44px;padding:0;display:flex;align-items:center;justify-content:center">${ic('x',20,2)}</button><h2 style="font-size:17px">Nuevo movimiento</h2><span style="width:44px"></span></div>
      <button class="btn ghost" id="dict" style="height:48px;display:flex;align-items:center;justify-content:center;gap:8px;${st.oyendo?'border-color:var(--err);color:var(--err)':''}">${svg('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',20)} ${st.oyendo?'Te escucho… toca para terminar':(st.pensando?'Entendiendo…':'Dictar')}</button>
+     ${st.oyendo?`<div class="card" style="display:flex;flex-direction:column;gap:6px;border-color:#E2C3BA"><span class="small" style="display:flex;align-items:center;gap:8px;color:var(--err)"><span class="pulso"></span> Habla con calma, no te corto en las pausas</span><div id="dichoVivo" style="font-size:16px">${esc(st.dicho||'')}</div></div>`:''}
      ${st.dicho?`<div class="small mut" style="text-align:center">“${esc(st.dicho)}”</div>`:''}
      <div class="seg">${TIPOS.map(t=>`<button data-t="${t.k}" class="${st.tipo===t.k?'on':''}">${t.l}</button>`).join('')}</div>
      <div class="amt"><span>$</span><input id="m" inputmode="decimal" placeholder="0" value="${esc(st.monto)}" aria-label="Monto"></div>
@@ -1998,15 +2107,11 @@ function captura(){
     if(!st.monto && document.activeElement!==d) setTimeout(()=>m.focus(),50);
   };
   function dictar(){
-    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SR) return toast('Aquí no se puede dictar. Usa el micrófono de tu teclado.', true);
-    if (st.rec) { st.rec.stop(); return; }
-    const rec = new SR(); st.rec = rec; rec.lang='es-MX'; rec.interimResults=true; rec.continuous=false; let txt='';
-    rec.onresult = e => { txt = [...e.results].map(r=>r[0].transcript).join(' '); };
-    rec.onerror = e => { if (/not-allowed/.test(e.error)) toast('Dale permiso al micrófono para dictar.', true); };
-    rec.onend = async () => { st.rec=null; st.oyendo=false; if (!txt.trim()) return draw(); st.dicho = txt.trim(); st.pensando=true; draw();
-      try { await interpretar(st.dicho); } catch(e) { toast(e.message, true); } st.pensando=false; draw(); };
-    st.oyendo=true; draw(); try { rec.start(); } catch(e) { st.rec=null; st.oyendo=false; draw(); toast(e.message, true); }
+    if (S.oido) { S.oido.terminar(); return; }
+    const O = escuchar({ silencio:2000, onUpdate: t => { st.dicho = t; const x = sh.querySelector('#dichoVivo'); if (x) x.textContent = t; },
+      onFin: async t => { st.oyendo=false; if (!t) return draw(); st.dicho = t; st.pensando=true; draw();
+        try { await interpretar(st.dicho); } catch(e) { toast(e.message, true); } st.pensando=false; draw(); } });
+    if (!O) return; st.oyendo=true; st.dicho=''; draw();
   }
   function interpretarLocal(t){
     const n = norm(t);
