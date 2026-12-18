@@ -153,7 +153,7 @@ V.proyecto = id => {
     <div class="card"><h3>Contactos responsables</h3>${(p.contacts||[]).length ? `<div class="list">${p.contacts.map(c => `<div><div style="flex:1"><b>${esc(c.name)}</b><div class="sm mut">${esc(c.role||'')} ${c.phone?'· '+esc(c.phone):''} ${c.email?'· '+esc(c.email):''}</div></div>${c.phone && RTM.waLink(c.phone,'')?`<a class="btn sm wa" target="_blank" rel="noopener" href="${esc(RTM.waLink(c.phone,''))}">WhatsApp</a>`:''}</div>`).join('')}</div>` : '<div class="mut">Sin contactos.</div>'}
       <h3 style="margin-top:16px">Condiciones comerciales</h3><div style="white-space:pre-wrap">${esc(p.conditions)||'<span class="mut">Por capturar.</span>'}</div>
       <h3 style="margin-top:16px">Comisión acordada con el desarrollador</h3><div style="white-space:pre-wrap">${esc(p.commissionTerms)||'<span class="mut">Por capturar.</span>'}</div></div></div>${RTM.etapaSummary(id)}`;
-  if (T.cur === 'uni') body = `<div class="row" style="margin-bottom:12px"><span class="sp"></span>${RTM.can('all')?btn('＋ Unidad','newUnit',{project:id})+' '+btn('Alta masiva','bulkUnits',{project:id}):''}</div>${RTM.etapaChips('pe'+id, id)}${RTM.unitTable(us.filter(u=>RTM.inEtapa('pe'+id, u.id)))}`;
+  if (T.cur === 'uni') body = `<div class="row" style="margin-bottom:12px"><span class="sp"></span>${RTM.can('all')?btn('＋ Unidad','newUnit',{project:id})+' '+btn('Alta masiva','bulkUnits',{project:id}):''}</div>${RTM.etapaChips('pe'+id, id)}${RTM.unitTable(us.filter(u=>RTM.inEtapa('pe'+id, u.id)), {project:true})}`;
   if (T.cur === 'ops') body = RTM.etapaChips('pe'+id, id) + RTM.dealTable(deals.filter(x=>RTM.inEtapa('pe'+id, x.unitId)));
   if (T.cur === 'com' && S.role === 'admin') { const cs = RTM.D().coms.filter(c => c.projectId === id || deals.some(x => x.id === c.dealId)).filter(c => { const x = RTM.get('deals', c.dealId); return !x || RTM.inEtapa('pe'+id, x.unitId); }); body = RTM.etapaSummary(id) + RTM.etapaChips('pe'+id, id) + RTM.comTable(cs); }
   if (T.cur === 'esq') body = `<div class="mut" style="margin-bottom:12px">Plantillas de financiamiento del proyecto. Al crear una operación se copia la plantilla y se puede ajustar sin afectar al proyecto.</div>${RTM.can('all')?btn('＋ Esquema','editScheme',{project:id},'pri'):''}<div class="grid" style="margin-top:12px">${(p.schemes||[]).map(s => `<div class="card"><div class="row"><h3 style="flex:1">${esc(s.name)}</h3>${RTM.can('all')?btn('Editar','editScheme',{project:id,scheme:s.id},'sm'):''}</div><div class="sm mut" style="margin-top:6px">${esc(RTM.schemeSummary(s.cfg))}</div></div>`).join('') || '<div class="mut">Sin esquemas.</div>'}</div>`;
@@ -171,10 +171,27 @@ RTM.schemeSummary = c => { if (!c) return ''; const a = [];
   return a.join(' · '); };
 
 /* ======================= UNIDADES ======================= */
-RTM.unitTable = us => {
-  const D = RTM.D();
-  return table([['Unidad'],['Proyecto'],['m² total','n'],['Precio','n'],['Comercial'],['Cobranza'],['Entrega'],['Compradores']], us.slice().sort((a,b)=>a.code.localeCompare(b.code,'es',{numeric:true})).map(u => { const i = D.unitInfo.get(u.id);
-    return `<tr class="lk" data-go="unidad-${esc(u.id)}"><td><b>${esc(u.code)}</b>${RTM.etapaPill(u.id)}${demoTag(u)}${u.ownership && u.ownership!=='comercializa'?' '+pill('Inversión propia','b'):''}${i.conflict?' '+pill('¡2 operaciones activas!','r'):''}</td><td>${esc(RTM.projName(u.projectId))}</td><td class="n num">${u.m2Total??'—'}</td><td class="n num">${esc(fmtM(i.deal ? i.deal.priceCents : (u.negotiatedCents ?? u.listCents), i.deal ? i.deal.currency : u.currency))}</td><td>${stPill.com(i.com)}${i.holdExpired?' '+pill('Apartado vencido','r'):''}</td><td>${stPill.cob(i.cob)}</td><td>${stPill.ent(i.ent)}</td><td>${i.deal ? esc((i.deal.buyers||[]).map(b=>RTM.clientName(b.clientId)).join(', ')) : '—'}</td></tr>`; }), {empty:empty('Sin unidades', 'Agrega unidades una por una o con alta masiva.')});
+/* Columnas que se pueden ocultar (ojito), recordadas en este dispositivo */
+RTM.hiddenCols = key => { try { return JSON.parse(localStorage.getItem('rtm_hide_'+key) || '[]'); } catch { return []; } };
+RTM.colPicker = (key, cols) => { const h = RTM.hiddenCols(key);
+  return `<div class="colpick"><button type="button" class="btn sm gh" data-act="colPick" data-key="${esc(key)}" aria-expanded="${tabState['cp_'+key]?'true':'false'}">👁 Columnas${h.length?` · ${h.length} oculta${h.length>1?'s':''}`:''}</button>${tabState['cp_'+key]?`<div class="chips" style="margin-top:8px">${cols.map(([k,l]) => `<button type="button" data-act="colToggle" data-key="${esc(key)}" data-v="${esc(k)}" class="${h.includes(k)?'':'on'}">${h.includes(k)?'◌':'●'} ${esc(l)}</button>`).join('')}</div>`:''}</div>`; };
+RTM.unitTable = (us, opt={}) => {
+  const D = RTM.D(), key = opt.project ? 'uniP' : 'uni';
+  const all = [['unidad','Unidad'],['proyecto','Proyecto'],['cliente','Cliente'],['m2','m² total','n'],['precio','Precio','n'],['comercial','Comercial'],['cobranza','Cobranza'],['entrega','Entrega'],['vendedor','Vendedor']].filter(c => !(opt.project && c[0]==='proyecto'));
+  const hid = RTM.hiddenCols(key), cols = all.filter(c => c[0]==='unidad' || !hid.includes(c[0]));
+  const rows = us.slice().sort((a,b)=>a.code.localeCompare(b.code,'es',{numeric:true})).map(u => { const i = D.unitInfo.get(u.id), x = i.deal;
+    const cell = {
+      unidad: `<td><b>${esc(u.code)}</b>${RTM.etapaPill(u.id)}${demoTag(u)}${u.ownership && u.ownership!=='comercializa'?' '+pill('Inversión propia','b'):''}${i.conflict?' '+pill('¡2 operaciones activas!','r'):''}</td>`,
+      proyecto: `<td>${esc(RTM.projName(u.projectId))}</td>`,
+      cliente: `<td>${x ? esc((x.buyers||[]).map(b=>RTM.clientName(b.clientId)).join(', ')) : '—'}</td>`,
+      m2: `<td class="n num">${u.m2Total??'—'}</td>`,
+      precio: `<td class="n num">${esc(fmtM(x ? x.priceCents : (u.negotiatedCents ?? u.listCents), x ? x.currency : u.currency))}</td>`,
+      comercial: `<td>${stPill.com(i.com)}${i.holdExpired?' '+pill('Apartado vencido','r'):''}</td>`,
+      cobranza: `<td>${stPill.cob(i.cob)}</td>`,
+      entrega: `<td>${stPill.ent(i.ent)}</td>`,
+      vendedor: `<td>${x ? esc(x.salesperson || '—') : '—'}</td>` };
+    return `<tr class="lk" data-go="unidad-${esc(u.id)}">${cols.map(c => cell[c[0]]).join('')}</tr>`; });
+  return (us.length ? RTM.colPicker(key, all.filter(c=>c[0]!=='unidad')) : '') + table(cols.map(c => [c[1], c[2]||'']), rows, {empty:empty('Sin unidades', 'Agrega unidades una por una o con alta masiva.')});
 };
 V.unidades = () => {
   const D = RTM.D(), f = tabState.uf || 'todas', pf = tabState.upf || '';

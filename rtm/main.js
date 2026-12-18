@@ -25,7 +25,9 @@ RTM.render = () => {
 let raf = 0;
 RTM.onChange(() => { if (raf) return; raf = requestAnimationFrame(() => { raf = 0; RTM.render(); }); });
 document.addEventListener('focusout', () => setTimeout(() => { if (pending) RTM.render(); }, 0));
-window.addEventListener('hashchange', () => { $('#qres').hidden = true; RTM.render(); });
+window.addEventListener('hashchange', () => { $('#qres').hidden = true; RTM.navAuto(); RTM.render(); });
+RTM.navAuto = () => { const b = RTM.route().base; document.body.classList.toggle('navmin', b !== 'inicio'); };
+RTM.navAuto();
 
 /* acciones delegadas */
 const run = (el, ev) => {
@@ -33,6 +35,9 @@ const run = (el, ev) => {
   if (act === 'close') { ev && ev.preventDefault(); RTM.closeModal(); return; }
   if (act === 'tab') { RTM.tabState[el.dataset.key] = el.dataset.v; RTM.render(); return; }
   if (act === 'chip') { RTM.tabState[el.dataset.key] = el.dataset.v; if (RTM.route().id && RTM.route().base==='cobranza') { location.hash = 'cobranza'; } RTM.render(); return; }
+  if (act === 'colPick') { const k = 'cp_'+el.dataset.key; RTM.tabState[k] = !RTM.tabState[k]; RTM.render(); return; }
+  if (act === 'colToggle') { const k = el.dataset.key, v = el.dataset.v; const h = RTM.hiddenCols(k); const n = h.includes(v) ? h.filter(x=>x!==v) : h.concat([v]); try { localStorage.setItem('rtm_hide_'+k, JSON.stringify(n)); } catch {} RTM.render(); return; }
+  if (act === 'navToggle') { document.body.classList.toggle('navmin'); RTM._navOpen = !document.body.classList.contains('navmin'); return; }
   if (act === 'setf') { RTM.tabState[el.dataset.key] = el.value; RTM.render(); return; }
   if (act === 'kpi') { RTM.kpiDetail(el.dataset.k); return; }
   if (A[act]) { try { const r = A[act](Object.assign({}, el.dataset), el); if (r && r.catch) r.catch(e => RTM.toast('Error: ' + (e.message || e.code))); } catch (e) { console.error(e); RTM.toast('Error: ' + e.message); } }

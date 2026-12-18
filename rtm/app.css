@@ -189,3 +189,19 @@ body.auth #main{max-width:none;min-height:100vh;display:grid;place-items:center;
   .tabs2 button{border:1px solid var(--line);background:var(--paper);border-radius:22px;padding:10px 18px;font-size:15px;color:var(--ink)}
   .tabs2 button.on{background:var(--g);border-color:var(--g);color:var(--gi)}
 }
+
+/* Menú lateral que se encoge al entrar a una sección (iPad / Duo abierto / compu) */
+.navbtn{display:none;font-size:20px;line-height:1;padding:8px 12px}
+@media (min-width:900px){
+  .navbtn{display:inline-flex}
+  #app{transition:grid-template-columns .2s ease}
+  body.navmin #app{grid-template-columns:64px minmax(0,1fr)}
+  body.navmin #side{padding:16px 8px}
+  body.navmin #side .brand>div:not(.logo),body.navmin .side-foot{display:none}
+  body.navmin #side .brand{justify-content:center}
+  body.navmin #nav a{justify-content:center;padding:10px 0;font-size:0;gap:0}
+  body.navmin #nav a svg{width:22px;height:22px}
+  body.navmin #nav a .ct{position:absolute;margin:0;transform:translate(12px,-10px);font-size:10px;padding:0 5px}
+  body.navmin #nav a{position:relative}
+}
+.colpick{margin-bottom:10px}
