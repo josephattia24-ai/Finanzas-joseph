@@ -90,7 +90,7 @@ a{color:var(--gd)}
 </head>
 <body>
 <div id="app"></div>
-<script>(function(){var V='202612181050';function chk(){try{fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():V}).then(function(t){t=(t||'').trim();if(t&&t!==V&&sessionStorage.getItem('fin-upd')!==t){sessionStorage.setItem('fin-upd',t);var u=new URL(location.href);u.searchParams.set('v',t);location.replace(u.toString())}}).catch(function(){})}catch(e){}}chk();document.addEventListener('visibilitychange',function(){if(!document.hidden)chk()})})();</script>
+<script>(function(){var V='202612181100';function chk(){try{fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():V}).then(function(t){t=(t||'').trim();if(t&&t!==V&&sessionStorage.getItem('fin-upd')!==t){sessionStorage.setItem('fin-upd',t);var u=new URL(location.href);u.searchParams.set('v',t);location.replace(u.toString())}}).catch(function(){})}catch(e){}}chk();document.addEventListener('visibilitychange',function(){if(!document.hidden)chk()})})();</script>
 <script>
 'use strict';
 /* ===== Configuración ===== */
@@ -2156,6 +2156,16 @@ async function refrescarSilencioso(){
   REFRESCANDO = false;
 }
 setInterval(refrescarSilencioso, 90000);
+/* Comas automáticas en todas las cantidades (12,000,000) mientras escribes */
+function conComas(v){ v = String(v??''); if (!v) return v; const neg = v.trim().startsWith('-'); let t = v.replace(/[^\d.]/g,''); const i = t.indexOf('.');
+  let ent = i>=0 ? t.slice(0,i) : t, dec = i>=0 ? '.' + t.slice(i+1).replace(/\./g,'') : '';
+  ent = ent.replace(/^0+(?=\d)/,'').replace(/\B(?=(\d{3})+(?!\d))/g, ','); return (neg?'-':'') + ent + dec; }
+const esCantidad = el => el && el.tagName==='INPUT' && el.getAttribute('inputmode')==='decimal';
+document.addEventListener('input', e => { const el = e.target; if (!esCantidad(el)) return; const v = el.value; if (/^n\/?a$/i.test(v.trim()) || /[a-z]/i.test(v)) return;
+  const pos = el.selectionStart ?? v.length; const antes = v.slice(0,pos).replace(/[^\d.]/g,'').length; const nuevo = conComas(v); if (nuevo === v) return; el.value = nuevo;
+  let k = 0, c = 0; while (k < nuevo.length && c < antes) { if (/[\d.]/.test(nuevo[k])) c++; k++; } try { el.setSelectionRange(k,k); } catch(_) {} }, true);
+function comasIniciales(root){ (root.querySelectorAll ? root.querySelectorAll('input[inputmode="decimal"]') : []).forEach(el=>{ if (el.value && !/[a-z]/i.test(el.value)) el.value = conComas(el.value); }); }
+new MutationObserver(ms=>{ for (const m of ms) for (const n of m.addedNodes) if (n.nodeType===1) { if (esCantidad(n)) comasIniciales(n.parentNode||n); else comasIniciales(n); } }).observe(document.body, { childList:true, subtree:true });
 /* iPhone Duo / plegables: al abrir o cerrar la pantalla, Safari a veces deja la barra de abajo a media pantalla. La volvemos a pegar abajo. */
 function pegarBarra(){
   const n = document.querySelector('nav.tab'); if (!n) return;
