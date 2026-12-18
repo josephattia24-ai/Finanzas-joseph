@@ -90,7 +90,7 @@ a{color:var(--gd)}
 </head>
 <body>
 <div id="app"></div>
-<script>(function(){var V='202612181100';function chk(){try{fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():V}).then(function(t){t=(t||'').trim();if(t&&t!==V&&sessionStorage.getItem('fin-upd')!==t){sessionStorage.setItem('fin-upd',t);var u=new URL(location.href);u.searchParams.set('v',t);location.replace(u.toString())}}).catch(function(){})}catch(e){}}chk();document.addEventListener('visibilitychange',function(){if(!document.hidden)chk()})})();</script>
+<script>(function(){var V='202612181110';function chk(){try{fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():V}).then(function(t){t=(t||'').trim();if(t&&t!==V&&sessionStorage.getItem('fin-upd')!==t){sessionStorage.setItem('fin-upd',t);var u=new URL(location.href);u.searchParams.set('v',t);location.replace(u.toString())}}).catch(function(){})}catch(e){}}chk();document.addEventListener('visibilitychange',function(){if(!document.hidden)chk()})})();</script>
 <script>
 'use strict';
 /* ===== Configuración ===== */
@@ -1626,15 +1626,18 @@ const P_PREVENTA = [ ['A','nombre','Nombre','txt'], ['X','tipo','Tipo de propied
 /* Comerciales y fideicomisos: en vez de recámaras y estacionamiento se pide el % de participación (columna Z) */
 const P_PARTIC = ['Z','partic','% de participación (ej. 25)','num'];
 const esFid = p => norm(p.tipo||'')==='fideicomiso';
+const esTer = p => norm(p.tipo||'')==='terreno';
 const esCom = p => esFid(p) || norm(p.uso||'')==='comercial';
 // Fideicomiso: SOLO nombre, tipo, uso, % de participación, valor actual, precio de compra y renta al mes (en preventa: lo pagado y lo pendiente en vez de valor y renta)
 const FID_CAMPOS = ['nombre','tipo','uso','partic','valor','compra','renta'], FID_PREV = ['nombre','tipo','uso','partic','compra','pagado','pendiente'];
 function campos(p){ const base = p.sec==='prev' ? P_PREVENTA : P_CAMPOS;
   if (esFid(p)) { const orden = p.sec==='prev' ? FID_PREV : FID_CAMPOS; return orden.map(k => k==='partic' ? P_PARTIC : base.find(d=>d[1]===k)).filter(Boolean); }
+  if (esTer(p)) return base.filter(d=>!['recamaras','estac'].includes(d[1])).map(d => (d[1]==='pagado' || (p.sec!=='prev' && d[1]==='compra')) ? [d[0], d[1], 'Dinero invertido', d[3]] : d); // terreno: sin recámaras ni estacionamiento
   if (!esCom(p)) return base;
   return base.filter(d=>!['recamaras','estac'].includes(d[1])); } // comercial sin fideicomiso: sin recámaras ni estacionamiento
 function req(p){ const r = REQ[p.sec]||[];
   if (esFid(p)) { const c = campos(p).map(d=>d[1]); return c.filter(k=>k!=='nombre' && (p.sec!=='viv' || k!=='renta')); }
+  if (esTer(p)) return r.filter(k=>!['recamaras','estac'].includes(k));
   return esCom(p) ? r.filter(k=>!['recamaras','estac','link'].includes(k)) : r; }
 const txtPct = v => (+v ? (+v).toLocaleString('es-MX',{maximumFractionDigits:2}) + '%' : '');
 const colN = c => [...c].reduce((a,ch)=>a*26+ch.charCodeAt(0)-64,0)-1;
@@ -1851,8 +1854,8 @@ async function vPatrimonio(){
     <div class="chips">${[...(totFalt?[['llenar','⚠ Por llenar']]:[]),['todas','Todas'],['rent','Rentadas'],['desoc','Desocupadas'],['hip','Con hipoteca'],['prev','Preventa'],['viv','Vivienda propia'],['com','Uso comercial'],['fid','Fideicomisos']].map(([k,l])=>`<button class="chip ${filtro===k?'on':''}" data-pf="${k}">${l}</button>`).join('')}</div>
     ${lista.map(p=>`<button class="card" data-p="${p.row}" style="display:flex;flex-direction:column;gap:6px;text-align:left;width:100%;cursor:pointer">
       <div class="row" style="width:100%"><b style="font-size:15px;min-width:0">${esc(p.nombre)}</b><b class="num" style="font-size:16px;white-space:nowrap">${HM(p.sec==='prev'?p.compra:p.valor)}</b></div>
-      <div class="row small" style="width:100%;justify-content:flex-start;gap:8px;flex-wrap:wrap">${badge(p)}${p.tipo?`<span style="font-size:11px;font-weight:650;padding:3px 8px;border-radius:8px;background:var(--s2);color:var(--tx)">${esc(p.tipo)}${p.uso?' · '+esc(p.uso):''}</span>`:''}${p.mt2&&!esFid(p)?`<span class="mut">${p.mt2} m²</span>`:''}${esCom(p) ? (p.partic?`<span class="mut">· ${txtPct(p.partic)} de participación</span>`:'') : `${p.recamaras&&!/^n\/?a$/i.test(p.recamaras)?`<span class="mut">· ${esc(p.recamaras)} rec.</span>`:''}${p.estac?`<span class="mut">· ${esc(p.estac)} estac.</span>`:''}`}${p.renta&&p.sec!=='viv'?`<span class="mut">· renta ${fmt(p.renta)}</span>`:''}${p.dueno?`<span class="mut">· ${esc(p.dueno)}</span>`:''}</div>
-      ${p.sec==='prev' ? `<div class="small"><span class="mut">Pagado</span> <b>${fmt(p.pagado)}</b> · <span class="mut">pendiente</span> <b style="color:var(--gd)">${fmt(p.pendiente)}</b>${p.entrega?` · entrega ${esc(p.entrega)}`:''}</div><div class="track"><i style="width:${p.compra?Math.min(100,p.pagado/p.compra*100):0}%;background:var(--gr)"></i></div>`
+      <div class="row small" style="width:100%;justify-content:flex-start;gap:8px;flex-wrap:wrap">${badge(p)}${p.tipo?`<span style="font-size:11px;font-weight:650;padding:3px 8px;border-radius:8px;background:var(--s2);color:var(--tx)">${esc(p.tipo)}${p.uso?' · '+esc(p.uso):''}</span>`:''}${p.mt2&&!esFid(p)?`<span class="mut">${p.mt2} m²</span>`:''}${esTer(p) ? '' : esCom(p) ? (p.partic?`<span class="mut">· ${txtPct(p.partic)} de participación</span>`:'') : `${p.recamaras&&!/^n\/?a$/i.test(p.recamaras)?`<span class="mut">· ${esc(p.recamaras)} rec.</span>`:''}${p.estac?`<span class="mut">· ${esc(p.estac)} estac.</span>`:''}`}${p.renta&&p.sec!=='viv'?`<span class="mut">· renta ${fmt(p.renta)}</span>`:''}${p.dueno?`<span class="mut">· ${esc(p.dueno)}</span>`:''}</div>
+      ${p.sec==='prev' ? `<div class="small"><span class="mut">${esTer(p)?'Dinero invertido':'Pagado'}</span> <b>${fmt(p.pagado)}</b> · <span class="mut">pendiente</span> <b style="color:var(--gd)">${fmt(p.pendiente)}</b>${p.entrega?` · entrega ${esc(p.entrega)}`:''}</div><div class="track"><i style="width:${p.compra?Math.min(100,p.pagado/p.compra*100):0}%;background:var(--gr)"></i></div>`
         : p.est && p.est.prox ? `<div class="small"><span class="mut">${esc(p.tabla.banco)} · debes</span> <b style="color:var(--err)">${fmt(p.est.saldo)}</b> · <span class="mut">próximo ${fechaTxt(p.est.prox.fecha)}</span> <b>${fmt(p.est.prox.pago)}</b><br><span class="mut">de ese pago: ${fmt(p.est.prox.capital)} a capital · ${fmt(p.est.prox.interes)} de interés · faltan ${txtMeses(p.est.restantes)} (termina ${p.est.fin.toLocaleDateString('es-MX',{month:'short',year:'numeric'})})</span></div>`
         : (p.hipMes>0||p.hipSaldo>0) ? `<div class="small"><span class="mut">Hipoteca</span> <b>${fmt(p.hipMes)}</b>/mes · <span class="mut">debes al banco</span> <b style="color:var(--err)">${fmt(p.hipSaldo)}</b>${p.hipTiempo>0?` · faltan ${txtMeses(p.hipTiempo)} (termina ${finHip(p.hipTiempo)})`:''}</div>` : '<div class="small mut">Sin hipoteca</div>'}
       ${faltan(p).length?`<div class="small" style="color:#7A5C16;background:var(--gdd);border-radius:8px;padding:6px 8px">⚠ Falta: ${esc(faltan(p).join(', '))}</div>`:''}
