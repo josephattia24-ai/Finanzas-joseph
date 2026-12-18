@@ -15,13 +15,14 @@ const IC = {
   comisiones:'<circle cx="12" cy="12" r="8.5"/><path d="M14.5 9.2c-.6-.8-1.5-1.2-2.6-1.2-1.6 0-2.6.8-2.6 2s1 1.7 2.7 2.1 2.8 1 2.8 2.3-1.2 2.1-2.8 2.1c-1.2 0-2.2-.5-2.8-1.4M12 6.5V8M12 16.6v1"/>',
   documentos:'<path d="M7 3h7l5 5v13H7zM14 3v5h5"/>',
   pendientes:'<path d="M4 6h2M4 12h2M4 18h2M9 6h11M9 12h11M9 18h11"/>',
+  ia:'<path d="M12 3l1.8 4.2L18 9l-4.2 1.8L12 15l-1.8-4.2L6 9l4.2-1.8z"/><path d="M18.5 15l.8 1.9 1.9.8-1.9.8-.8 1.9-.8-1.9-1.9-.8 1.9-.8z"/>',
   ajustes:'<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/>',
   mas:'<circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>'
 };
 const icon = k => `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[k]||''}</svg>`;
 RTM.icon = icon;
 
-const NAV = [['inicio','Inicio'],['proyectos','Proyectos'],['unidades','Unidades'],['clientes','Clientes'],['operaciones','Operaciones'],['cobranza','Cobranza'],['comisiones','Comisiones RTM','admin'],['documentos','Documentos'],['pendientes','Pendientes'],['ajustes','Ajustes']];
+const NAV = [['inicio','Inicio'],['proyectos','Proyectos'],['unidades','Unidades'],['clientes','Clientes'],['operaciones','Operaciones'],['cobranza','Cobranza'],['comisiones','Comisiones RTM','admin'],['documentos','Documentos'],['pendientes','Pendientes'],['ia','Asistente IA','admin'],['ajustes','Ajustes']];
 RTM.renderNav = () => {
   const r = RTM.route().base, D = RTM.D();
   const verif = D.pays.filter(p => D.payInfo.get(p.id).st === 'reportado').length;
