@@ -176,6 +176,10 @@ RTM.hiddenCols = key => { try { return JSON.parse(localStorage.getItem('rtm_hide
 RTM.colOrder = (key, all) => { let o = []; try { o = JSON.parse(localStorage.getItem('rtm_order_'+key) || '[]'); } catch {} const ix = k => { const i = o.indexOf(k); return i < 0 ? 1000 + all.findIndex(c=>c[0]===k) : i; }; return all.slice().sort((a,b) => ix(a[0]) - ix(b[0])); };
 RTM.colPicker = (key, cols) => { const h = RTM.hiddenCols(key);
   return `<div class="colpick"><button type="button" class="btn sm gh" data-act="colPick" data-key="${esc(key)}" aria-expanded="${tabState['cp_'+key]?'true':'false'}">👁 Columnas${h.length?` · ${h.length} oculta${h.length>1?'s':''}`:''}</button>${tabState['cp_'+key]?`<div class="chips" style="margin-top:8px">${cols.map(([k,l]) => `<button type="button" data-act="colToggle" data-key="${esc(key)}" data-v="${esc(k)}" class="${h.includes(k)?'':'on'}">${h.includes(k)?'◌':'●'} ${esc(l)}</button>`).join('')}<button type="button" data-act="colReset" data-key="${esc(key)}">↺ Orden original</button></div><div class="sm mut" style="margin-top:6px">Para cambiar el orden, mantén el dedo sobre el título de una columna y arrástralo a donde la quieras.</div>`:''}</div>`; };
+RTM.colTable = (key, all, items, cells, opt={}) => {
+  const hid = RTM.hiddenCols(key), first = all[0][0], cols = RTM.colOrder(key, all).filter(c => c[0]===first || !hid.includes(c[0]));
+  const rows = items.map(it => { const c = cells(it); return `<tr${opt.rowAttr?opt.rowAttr(it):''}>${cols.map(k => c[k[0]] ?? '<td></td>').join('')}</tr>`; });
+  return (items.length ? RTM.colPicker(key, all.filter(c=>c[0]!==first)) : '') + table(cols.map(c => [c[1], c[2]||'', c[0]]), rows, {colkey:key, empty:opt.empty}); };
 RTM.unitTable = (us, opt={}) => {
   const D = RTM.D(), key = opt.project ? 'uniP' : 'uni';
   const all = [['unidad','Unidad'],['proyecto','Proyecto'],['cliente','Cliente'],['m2','m² total','n'],['precio','Precio','n'],['comercial','Comercial'],['cobranza','Cobranza'],['entrega','Entrega'],['vendedor','Vendedor']].filter(c => !(opt.project && c[0]==='proyecto'));
@@ -279,8 +283,12 @@ RTM.findDups = c => {
 
 /* ======================= OPERACIONES ======================= */
 RTM.dealTable = ds => { const D = RTM.D();
-  return table([['Unidad'],['Compradores'],['Etapa'],['Fecha'],['Precio final','n'],['Falta','n'],['Vencido','n']], ds.slice().sort((a,b)=>(b.date||'')<(a.date||'')?-1:1).map(x => { const i = D.dealInfo.get(x.id);
-    return `<tr class="lk" data-go="operacion-${esc(x.id)}"><td><b>${esc(RTM.unitLabel(x.unitId))}</b>${RTM.etapaPill(x.unitId)}${demoTag(x)}${x.packageId?' '+pill('Paquete'):''}<div class="sm mut">${esc(RTM.projName(x.projectId))}</div></td><td>${esc((x.buyers||[]).map(b=>RTM.clientName(b.clientId)).join(', '))}</td><td>${stPill.deal(x.stage)}</td><td class="num">${fmtD(x.soldDate||x.date)}</td><td class="n num">${esc(fmtM(x.priceCents,x.currency))}</td><td class="n">${fmtTL(i.bal)}</td><td class="n r">${fmtTL(i.late)}</td></tr>`; }), {empty:empty('Sin operaciones')}); };
+  const all = [['unidad','Unidad'],['comp','Compradores'],['vend','Vendedor'],['etapa','Etapa'],['fecha','Fecha'],['precio','Precio final','n'],['falta','Falta','n'],['vencido','Vencido','n']];
+  return RTM.colTable('ops', all, ds.slice().sort((a,b)=>(b.date||'')<(a.date||'')?-1:1), x => { const i = D.dealInfo.get(x.id);
+    return { unidad:`<td><b>${esc(RTM.unitLabel(x.unitId))}</b>${RTM.etapaPill(x.unitId)}${demoTag(x)}${x.packageId?' '+pill('Paquete'):''}<div class="sm mut">${esc(RTM.projName(x.projectId))}</div></td>`,
+      comp:`<td>${esc((x.buyers||[]).map(b=>RTM.clientName(b.clientId)).join(', '))}</td>`, vend:`<td>${esc(x.salesperson||'—')}</td>`, etapa:`<td>${stPill.deal(x.stage)}</td>`,
+      fecha:`<td class="num">${fmtD(x.soldDate||x.date)}</td>`, precio:`<td class="n num">${esc(fmtM(x.priceCents,x.currency))}</td>`, falta:`<td class="n">${fmtTL(i.bal)}</td>`, vencido:`<td class="n r">${fmtTL(i.late)}</td>` }; },
+    {rowAttr: x => ` class="lk" data-go="operacion-${esc(x.id)}"`, empty:empty('Sin operaciones')}); };
 V.operaciones = () => {
   const D = RTM.D(), f = tabState.of || 'activas';
   let ds = D.deals; if (f === 'activas') ds = ds.filter(x => ['apartado','vendido'].includes(x.stage)); else if (f !== 'todas') ds = ds.filter(x => x.stage === f);
@@ -366,10 +374,18 @@ V.cobranza = id => {
 
 /* ======================= COMISIONES ======================= */
 RTM.comTable = cs => { const D = RTM.D();
-  return table([['Operación'],['Ingreso RTM'],['Quién paga · evento'],['Vence'],['Bruto','n'],['Cobrado','n'],['Por cobrar','n'],['Comisión a vendedor'],['Neto RTM','n'],['Estado'],['']], cs.map(c => { const i = D.comInfo.get(c.id), x = RTM.get('deals', c.dealId);
+  const all = [['op','Operación'],['ing','Ingreso RTM'],['quien','Quién paga · evento'],['vence','Vence'],['bruto','Bruto','n'],['cob','Cobrado','n'],['pend','Por cobrar','n'],['vend','Comisión a vendedor'],['neto','Neto RTM','n'],['estado','Estado'],['acc','']];
+  return RTM.colTable('com', all, cs, c => { const i = D.comInfo.get(c.id), x = RTM.get('deals', c.dealId);
     const br = c.brokerName || c.brokerCents ? `${esc(c.brokerName||'Vendedor')} · ${RTM.fmtPct(c.brokerPct)}<div class="num">${esc(fmtM(c.brokerCents,c.currency))}</div>${c.brokerPaid===true?pill('Pagada','g'):c.brokerPaid===false?pill('Por pagar','a'):pill('Por confirmar')}` : '<span class="mut">—</span>';
     const tr = (c.tranches||[]).length ? `<div class="sm mut">${c.tranches.map(t=>`${esc(t.label)} ${t.pct?RTM.fmtPct(t.pct):''} ${t.due?fmtD(t.due):''}`).join(' · ')}</div>` : '';
-    return `<tr><td>${x?`<a href="#operacion-${esc(x.id)}">${esc(RTM.dealLabel(x))}</a>${RTM.etapaPill(x.unitId)}`:esc(RTM.projName(c.projectId))}${demoTag(c)}</td><td>${esc(K.comModel[c.model]||'')}${c.model==='porcentaje'?`<div class="sm mut">${RTM.fmtPct(c.pct)} de ${esc(fmtM(c.baseCents,c.currency))}</div>`:''}</td><td class="sm">${esc(c.payer||'')}${c.trigger?`<div class="mut">${esc(c.trigger)}</div>`:''}${tr}</td><td class="num">${fmtD(c.due)}</td><td class="n num">${esc(fmtM(c.cents,c.currency))}</td><td class="n num">${esc(fmtM(i.rec,c.currency))}</td><td class="n num"><b>${esc(fmtM(i.pend,c.currency))}</b></td><td class="sm">${br}</td><td class="n num">${esc(fmtM(i.net,c.currency))}</td><td>${stPill.com2(i.st)}</td><td>${btn('Editar','editCom',{id:c.id},'sm')} ${i.pend>0&&!c.cancelled?btn('Registrar cobro','comReceipt',{id:c.id},'sm pri'):''}</td></tr>`; }), {empty:empty('Sin comisiones registradas')}); };
+    return { op:`<td>${x?`<a href="#operacion-${esc(x.id)}">${esc(RTM.dealLabel(x))}</a>${RTM.etapaPill(x.unitId)}`:esc(RTM.projName(c.projectId))}${demoTag(c)}</td>`,
+      ing:`<td>${esc(K.comModel[c.model]||'')}${c.model==='porcentaje'?`<div class="sm mut">${RTM.fmtPct(c.pct)} de ${esc(fmtM(c.baseCents,c.currency))}</div>`:''}</td>`,
+      quien:`<td class="sm">${esc(c.payer||'')}${c.trigger?`<div class="mut">${esc(c.trigger)}</div>`:''}${tr}</td>`, vence:`<td class="num">${fmtD(c.due)}</td>`,
+      bruto:`<td class="n num">${esc(fmtM(c.cents,c.currency))}</td>`, cob:`<td class="n num">${esc(fmtM(i.rec,c.currency))}</td>`, pend:`<td class="n num"><b>${esc(fmtM(i.pend,c.currency))}</b></td>`,
+      vend:`<td class="sm">${br}</td>`, neto:`<td class="n num">${esc(fmtM(i.net,c.currency))}</td>`, estado:`<td>${stPill.com2(i.st)}</td>`,
+      acc:`<td>${btn('Editar','editCom',{id:c.id},'sm')} ${i.pend>0&&!c.cancelled?btn('Registrar cobro','comReceipt',{id:c.id},'sm pri'):''}</td>` }; },
+    {empty:empty('Sin comisiones registradas')}); };
+
 V.comisiones = () => {
   if (S.role !== 'admin') return empty('Acceso restringido', 'Solo administradores pueden ver los ingresos de RTM.');
   const D = RTM.D(), est = new Map(), dev = new Map(), cob = new Map(), pend = new Map();
