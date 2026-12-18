@@ -97,7 +97,7 @@ document.addEventListener('click', e => { const b = e.target.closest('[data-act=
   } catch { S.role = 'consulta'; }
   RTM.subscribe();
   const wait = () => { const need = ['projects','units','clients','deals','schedules','payments','verifications'];
-    if (need.every(c => S.loaded[c]) || Object.values(S.loaded).includes('error')) { ready = true; clearTimeout(loadTimer); RTM.render(); loadNames(); }
+    if (need.every(c => S.loaded[c]) || Object.values(S.loaded).includes('error')) { ready = true; clearTimeout(loadTimer); RTM.render(); loadNames(); if (RTM.autoImports) RTM.autoImports(); }
     else setTimeout(wait, 120); };
   wait();
   setTimeout(() => { if (!ready) { ready = true; S.bannerMsg = 'Mostrando la última información disponible; puede no estar actualizada.'; RTM.render(); } }, 15000);

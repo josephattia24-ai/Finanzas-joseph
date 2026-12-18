@@ -17,9 +17,9 @@ RTM.expandImport = raw => {
       ...(extra || {}), notes: `Importado de ${raw.source.split(' (')[0]}${etapa ? ` (Etapa ${etapa})` : ''}.` + (vend ? ` Vendedor según Excel: ${vend}.` : '') + (papers ? ` Papeles: ${papers}. Contrato: ${contract}.` : '') + (note ? ` Nota del Excel: ${note}` : '')}; });
   const payments = []; raw.pays.forEach(([num, cents, kind]) => { const d = deals.find(x => x.id === didOf(num)); const parts = RTM.splitEven(cents, d.buyers.length).reverse(), suf = kind === 'adicional' ? 'm' : '';
     d.buyers.forEach((b, k) => payments.push({id: 'y' + code + num + suf + (d.buyers.length > 1 ? 'abcdefgh'[k] : ''), dealId: d.id, clientId: b.clientId, cents: parts[k], kind: kind || ''})); });
-  const commissions = raw.coms.map(([num, received, brokerName, brokerPct, bp, cpct]) => { const d = deals.find(x => x.id === didOf(num)); const base = d.priceCents, pc = cpct || 80000;
+  const commissions = raw.coms.map(([num, received, brokerName, brokerPct, bp, cpct, over]) => { const d = deals.find(x => x.id === didOf(num)); const base = d.priceCents, pc = cpct || 80000;
     return {id: 'm' + code + num, dealId: d.id, pct: pc, baseCents: base, cents: RTM.pctOf(base, pc), received, brokerName, brokerPct, brokerCents: brokerPct ? RTM.pctOf(base, brokerPct) : 0, brokerPaid: bp === 1 ? true : bp === 0 ? false : null,
-      notes: `Comisión ${RTM.fmtPct(pc)} del precio. Cobrado según Excel: ${RTM.fmtM(received, raw.currency)}.` + (brokerName || brokerPct ? ` Vendedor ${brokerName || 'por confirmar'}: ${RTM.fmtPct(brokerPct)}.` : '')}; });
+      notes: `Comisión ${RTM.fmtPct(pc)} del precio. Cobrado según Excel: ${RTM.fmtM(received, raw.currency)}.` + (brokerName || brokerPct ? ` Vendedor ${brokerName || 'por confirmar'}: ${RTM.fmtPct(brokerPct)}.` : ''), ...(over || {})}; });
   const tasks = raw.tasks.map(([id, title, num, priority]) => num ? {id, title, dealId: didOf(num), priority} : {id, title, project: true, priority});
   return {...raw, project, clients: cl, units, deals, payments, commissions, tasks};
 };
@@ -65,7 +65,7 @@ A.goImports = () => RTM.go('importar');
 A.discardImport = async ({id}) => { if (!await RTM.confirmBox('Descartar importación', 'No se aplicará nada. Puedes pedirme que la prepare otra vez.', 'Descartar', true)) return; await RTM.patch('imports', id, {status:'descartada'}, 'Importación descartada'); };
 const put = async (path, data) => { for (let t = 0; t < 4; t++) { try { await S.db.doc(path).set(RTM.clean(data)); return; } catch (e) { if (!['resource_exhausted','unavailable'].includes(e && e.code) || t === 3) throw e; await new Promise(r => setTimeout(r, 1500 * (t+1))); } } };
 A.applyImport = async ({id}, el) => { if (S.role !== 'admin') return; const imp = RTM.expandImport(RTM.get('imports', id)); if (imp.status !== 'pendiente') return;
-  if (!await RTM.confirmBox('Aplicar importación', 'Se cargará en la <b>operación real</b>. Lo que ya exista no se duplica ni se sobrescribe. Puedes corregir cualquier dato después.', 'Aplicar')) return;
+  if (!(el && el.auto) && !await RTM.confirmBox('Aplicar importación', 'Se cargará en la <b>operación real</b>. Lo que ya exista no se duplica ni se sobrescribe. Puedes corregir cualquier dato después.', 'Aplicar')) return;
   el.disabled = true; const P = RTM.importPlan(imp), now = RTM.nowISO(), today = RTM.today(), base = {space:'real', createdAt:now, updatedAt:now, createdBy:S.me, updatedBy:S.me, importId:id};
   const ops = []; const cnt = {proyecto:0, unidades:0, clientes:0, operaciones:0, pagos:0, comisiones:0, tareas:0};
   const p = imp.project;
@@ -80,12 +80,13 @@ A.applyImport = async ({id}, el) => { if (S.role !== 'admin') return; const imp 
     const exSc = RTM.get('schedules', d.id);
     if (!d.existing) { ops.push(['deals/'+d.id, deal]); cnt.operaciones++; }
     const g = exSc ? {items:exSc.items} : RTM.genItems(deal, cfg, d.priceCents, 1);
+    if (!exSc && imp.payConcept) g.items.forEach(o => { if (o.kind === 'enganche') o.concept = imp.payConcept; });
     if (!exSc) ops.push(['schedules/'+d.id, {...base, items:g.items}]);
     P.pays.filter(x => x.dealId === d.id && !x.existing).forEach(x => { const client = P.cmap[x.clientId]; let left = x.cents; const apps = [];
       g.items.filter(o => o.clientId === client && (x.kind === 'adicional' ? o.kind === 'adicional' : o.inPrice !== false)).forEach(o => { if (left <= 0) return; const c = Math.min(o.cents, left); apps.push({obligationId:o.id, cents:c}); left -= c; });
-      const pay = {clientId:client, dealId:d.id, date:today, dateTbc:true, cents:x.cents, currency:deal.currency, method:'otro', payerName:(imp.clients.find(c=>c.id===x.clientId)||{}).name||'', receiver:'rtm', receiverName:'Joseph Attia', reference:'Según Excel', notes: x.kind === 'adicional' ? 'Importado de Excel: apartado de muebles' : 'Importado de Excel: fecha, quién recibió y método por confirmar', apps};
-      later.push(['payments/'+x.id, {...base, ...pay}], ['verifications/'+x.id, {...base, verdict:'verificado', cents:x.cents, currency:deal.currency, clientId:client, date:today, receiver:'rtm', reference:'Según Excel', apps, at:now, by:S.me, note:'Importado de Excel (pagado según tu archivo)', log:[{verdict:'verificado', at:now, by:S.me, note:'Importación'}]}]); cnt.pagos++; });
-    P.coms.filter(c => c.dealId === d.id && !c.existing).forEach(c => { later.push(['commissions/'+c.id, {...base, dealId:d.id, projectId:p.id, model:'porcentaje', pct:c.pct, baseCents:c.baseCents, cents:c.cents, brokerNote:c.brokerNote||'', currency:deal.currency, payer:c.payer||p.developer||'Desarrollador', trigger:c.trigger||'Una parte al vender y el resto al terminar el desarrollo', tranches:c.tranches||[], due:'', accrued:c.received>0, accruedAt:'', receipts: c.received>0 ? [{date:'', cents:c.received, ref:'Cobrado según Excel (fecha por confirmar)', by:S.me, at:now}] : [], brokerName:c.brokerName, brokerPct:c.brokerPct, brokerCents:c.brokerCents, brokerPaid:c.brokerPaid, notes:c.notes, cancelled:false}]); cnt.comisiones++; });
+      const pay = {clientId:client, dealId:d.id, date:today, dateTbc:true, cents:x.cents, currency:deal.currency, method:'otro', payerName:(imp.clients.find(c=>c.id===x.clientId)||{}).name||'', receiver:imp.payReceiver||'rtm', receiverName:imp.payReceiverName||'Joseph Attia', reference:imp.payRef||'Según Excel', notes: imp.payNote && x.kind !== 'adicional' ? imp.payNote : x.kind === 'adicional' ? 'Importado de Excel: apartado de muebles' : 'Importado de Excel: fecha, quién recibió y método por confirmar', apps};
+      later.push(['payments/'+x.id, {...base, ...pay}], ['verifications/'+x.id, {...base, verdict:'verificado', cents:x.cents, currency:deal.currency, clientId:client, date:today, receiver:imp.payReceiver||'rtm', reference:imp.payRef||'Según Excel', apps, at:now, by:S.me, note:'Importado de Excel (pagado según tu archivo)', log:[{verdict:'verificado', at:now, by:S.me, note:'Importación'}]}]); cnt.pagos++; });
+    P.coms.filter(c => c.dealId === d.id && !c.existing).forEach(c => { later.push(['commissions/'+c.id, {...base, dealId:d.id, projectId:p.id, model:c.model||'porcentaje', pct:c.pct, baseCents:c.baseCents, cents:c.cents, brokerNote:c.brokerNote||'', currency:deal.currency, payer:c.payer||p.developer||'Desarrollador', trigger:c.trigger||'Una parte al vender y el resto al terminar el desarrollo', tranches:c.tranches||[], due:'', accrued: c.accrued != null ? c.accrued : c.received>0, accruedAt:'', receipts: c.received>0 ? [{date:'', cents:c.received, ref:'Cobrado según Excel (fecha por confirmar)', by:S.me, at:now}] : [], brokerName:c.brokerName, brokerPct:c.brokerPct, brokerCents:c.brokerCents, brokerPaid:c.brokerPaid, notes:c.notes, cancelled:false}]); cnt.comisiones++; });
   });
   P.tasks.filter(t => !t.existing).forEach(t => { later.push(['tasks/'+t.id, {...base, title:t.title, due:'', priority:t.priority||'media', owner:'Joseph', links: t.dealId ? [{t:'deal', id:t.dealId}] : [{t:'project', id:p.id}], done:false}]); cnt.tareas++; });
   const all = ops.concat(later); let done = 0;
@@ -97,4 +98,11 @@ A.applyImport = async ({id}, el) => { if (S.role !== 'admin') return; const imp 
     S.space = 'real'; try { localStorage.setItem('rtm_space','real'); } catch {} RTM.toast('Importación aplicada'); RTM.render();
   } catch (e) { RTM.toast(`Se detuvo en ${done}/${all.length}: ${e.message||e.code}. Puedes volver a aplicarla; no duplica lo ya cargado.`, 8000); el.disabled = false; el.textContent = 'Reintentar'; }
 };
+/* Importaciones marcadas para aplicarse solas (preparadas desde el chat): se aplican al abrir la app como administrador */
+RTM.autoImports = async () => { if (RTM._autoImp) return; RTM._autoImp = true;
+  for (let t = 0; t < 100 && !S.loaded.imports; t++) await new Promise(r => setTimeout(r, 300));
+  if (S.role !== 'admin') return;
+  for (const i of RTM.all('imports').filter(i => i.autoApply && i.status === 'pendiente' && (i.space||'real') === 'real')) {
+    try { await A.applyImport({id:i.id}, {auto:true, disabled:false, textContent:''}); } catch (e) { console.warn('autoImport', e); }
+  } };
 })();
