@@ -1622,16 +1622,23 @@ const P_CAMPOS = [ // col, clave, etiqueta, tipo
   ['M','hipMes','Hipoteca: pago al mes','num'], ['O','hipSaldo','Hipoteca: cuánto se le debe al banco','num'], ['N','hipTiempo','Hipoteca: tiempo restante','meses'],
 ];
 const P_PREVENTA = [ ['A','nombre','Nombre','txt'], ['X','tipo','Tipo de propiedad','sel',TIPOS_PROP], ['Y','uso','Uso','sel',USOS_PROP], ['C','mt2','Metros (m²)','num'], ['W','recamaras','Recámaras','txt'], ['D','compra','Precio de compra','num'], ['F','pagado','Pagado','num'], ['G','pendiente','Pendiente','num'], ['H','entrega','Fecha de entrega aprox.','txt'], ['U','estac','Lugares de estacionamiento','txt'] ];
+/* Comerciales y fideicomisos: en vez de recámaras y estacionamiento se pide el % de participación (columna Z) */
+const P_PARTIC = ['Z','partic','% de participación (ej. 25)','num'];
+const esCom = p => norm(p.uso||'')==='comercial' || norm(p.tipo||'')==='fideicomiso';
+function campos(p){ const base = p.sec==='prev' ? P_PREVENTA : P_CAMPOS; if (!esCom(p)) return base;
+  const out = []; for (const d of base) { if (d[1]==='recamaras') { out.push(P_PARTIC); continue; } if (d[1]==='estac') continue; out.push(d); } return out; }
+function req(p){ const r = REQ[p.sec]||[]; return esCom(p) ? [...r.filter(k=>!['recamaras','estac','link'].includes(k)), 'partic'] : r; }
+const txtPct = v => (+v ? (+v).toLocaleString('es-MX',{maximumFractionDigits:2}) + '%' : '');
 const colN = c => [...c].reduce((a,ch)=>a*26+ch.charCodeAt(0)-64,0)-1;
 const vNum = v => (typeof v==='number') ? v : (/^\s*\$?\s*-?\s*$/.test(String(v??'')) ? 0 : num(v));
 function seccionDe(a){ const t=norm(a); if (/^desocupados y aun no entregad/.test(t)) return 'noent'; if (/^desocupados/.test(t)) return 'desoc'; if (/^inversiones en preventa/.test(t)) return 'prev'; if (/^inmuebles propios vivienda/.test(t)) return 'viv'; if (/^deudas e hipotecas/.test(t)) return 'fin'; return null; }
 async function propiedadesLeer(){
-  const r = await g(`${ws(HP)}/range(address='A1:Y34')?$select=values,formulas`);
+  const r = await g(`${ws(HP)}/range(address='A1:Z34')?$select=values,formulas`);
   const V = r.values, F = r.formulas; const out = []; let sec = 'rent';
   for (let i=3;i<V.length;i++){ const row=i+1, a=String(V[i][0]??'').trim(); const nueva = seccionDe(a); if (nueva) { sec = nueva; if (sec==='fin') break; continue; }
     if (!a || String(F[i][3]).startsWith('=SUM') || a.length>60) continue;
     const cel = c => V[i][colN(c)], esF = c => String(F[i][colN(c)]??'').startsWith('=');
-    const camp = sec==='prev' ? P_PREVENTA : P_CAMPOS; const o = { row, sec, f:{}, raw:{} };
+    const camp = [...(sec==='prev' ? P_PREVENTA : P_CAMPOS), P_PARTIC]; const o = { row, sec, f:{}, raw:{} };
     for (const [c,k,,t] of camp) { const v = cel(c); o[k] = t==='num'||t==='meses' ? vNum(v) : String(v??'').trim(); o.f[k] = esF(c); o.raw[k] = String(v??'').trim(); }
     if (sec!=='prev') { o.hipFecha = V[i][colN('V')]; o.neto = vNum(V[i][colN('H')]); }
     out.push(o); }
@@ -1657,18 +1664,18 @@ async function hipotecasAlDia(L){
   return n;
 }
 async function prepararHojaPatrimonio(){
-  const h = await getRange(HP, 'U3:Y3');
-  if (h[0].some(x=>!String(x||'').trim())) await patchRange(HP, 'U3:Y3', [['ESTACIONAMIENTO','HIPOTECA ACTUALIZADA AL','RECÁMARAS','TIPO','USO']]);
+  const h = await getRange(HP, 'U3:Z3');
+  if (h[0].some(x=>!String(x||'').trim())) await patchRange(HP, 'U3:Z3', [['ESTACIONAMIENTO','HIPOTECA ACTUALIZADA AL','RECÁMARAS','TIPO','USO','% PARTICIPACIÓN']]);
 }
 const REQ = { rent:['tipo','uso','mt2','recamaras','estac','valor','compra','link','dueno','escritura','estado','renta'], desoc:['tipo','uso','mt2','recamaras','estac','valor','compra','link','dueno','escritura'], noent:['tipo','uso','mt2','recamaras','estac','valor','compra','dueno'], viv:['tipo','uso','mt2','recamaras','estac','valor','compra','dueno','escritura'], prev:['tipo','uso','mt2','recamaras','estac','compra','pagado','entrega'] };
 const vacio = (p,k) => { if (p.f && p.f[k]) return false; const r = p.raw ? p.raw[k] : String(p[k]??''); return r==='' || /^\$?\s*-?\s*$/.test(r); };
 function faltanK(p){
-  const out = (REQ[p.sec]||[]).filter(k=>vacio(p,k));
+  const out = req(p).filter(k=>vacio(p,k));
   if (p.sec!=='prev') { if (p.hipSaldo>0 && !(p.hipMes>0)) out.push('hipMes'); if (p.hipMes>0 && !(p.hipSaldo>0)) out.push('hipSaldo'); if ((p.hipMes>0||p.hipSaldo>0) && !(p.hipTiempo>0) && !(p.f&&p.f.hipTiempo) && !p.tabla) out.push('hipTiempo'); }
   return out;
 }
 function campoInput(p, k, cls){
-  const camp = p.sec==='prev' ? P_PREVENTA : P_CAMPOS; const d = camp.find(x=>x[1]===k); if (!d) return ''; const [c,,l,t,ops] = d; const id = `${p.row}_${k}`;
+  const camp = campos(p); const d = camp.find(x=>x[1]===k); if (!d) return ''; const [c,,l,t,ops] = d; const id = `${p.row}_${k}`;
   const st = 'style="border-color:var(--gd);background:#FFFCF4"';
   if (t==='sel') return `<label class="f">${l}<select class="in ${cls}" data-row="${p.row}" data-k="${k}" ${st}><option value="">Escoger…</option>${ops.map(o=>`<option>${esc(o)}</option>`).join('')}</select></label>`;
   if (t==='meses') return `<div class="f" style="font-size:12px;color:var(--mut)">${l}<div class="grid2"><input class="in ${cls}" data-row="${p.row}" data-k="${k}" data-p="y" inputmode="numeric" placeholder="Años" ${st}><input class="in ${cls}" data-row="${p.row}" data-k="${k}" data-p="m" inputmode="numeric" placeholder="Meses" ${st}></div></div>`;
@@ -1689,7 +1696,7 @@ async function vLlenar(){
   $('#llok').onclick = async () => {
     const b=$('#llok'); b.disabled=true; b.textContent='Guardando…'; let n=0;
     try {
-      for (const {p,ks} of pend) { const camp = p.sec==='prev' ? P_PREVENTA : P_CAMPOS;
+      for (const {p,ks} of pend) { const camp = campos(p);
         for (const k of ks) { const d = camp.find(x=>x[1]===k); if (!d) continue; const [c,,,t] = d; let v;
           if (t==='meses') { const y=$(`[data-row="${p.row}"][data-k="${k}"][data-p="y"]`).value.trim(), m=$(`[data-row="${p.row}"][data-k="${k}"][data-p="m"]`).value.trim(); if (y===''&&m==='') continue; v=(parseInt(y)||0)*12+(parseInt(m)||0); }
           else { const raw = $(`[data-row="${p.row}"][data-k="${k}"]`).value.trim(); if (raw==='') continue; v = /^n\/?a$/i.test(raw) ? 'N/A' : t==='num' ? num(raw.replace(/,/g,'')) : (t==='sel' ? raw : txtCel(raw)); }
@@ -1701,8 +1708,8 @@ async function vLlenar(){
   };
 }
 function faltan(p){
-  const camp = p.sec==='prev' ? P_PREVENTA : P_CAMPOS; const lab = k => (camp.find(x=>x[1]===k)||[])[2] || k;
-  const out = (REQ[p.sec]||[]).filter(k=>vacio(p,k)).map(lab);
+  const camp = campos(p); const lab = k => (camp.find(x=>x[1]===k)||[])[2] || k;
+  const out = req(p).filter(k=>vacio(p,k)).map(lab);
   if (p.sec!=='prev') { if (p.hipSaldo>0 && !(p.hipMes>0)) out.push('Hipoteca: pago al mes'); if (p.hipMes>0 && !(p.hipSaldo>0)) out.push('Hipoteca: cuánto se le debe al banco'); if ((p.hipMes>0||p.hipSaldo>0) && !(p.hipTiempo>0) && !(p.f&&p.f.hipTiempo) && !p.tabla) out.push('Hipoteca: tiempo restante'); }
   return out;
 }
@@ -1786,7 +1793,7 @@ async function agregarPropiedad(sec, d){
   await filaInsertar(r);
   const fv = filaValores(sec, r, d);
   await g(`${ws(HP)}/range(address='${fv.rango}')`, { method:'PATCH', body:JSON.stringify({ formulas:fv.f }) });
-  if (fv.u) await patchRange(HP, `U${r}:U${r}`, [[fv.u]]); await patchRange(HP, `W${r}:Y${r}`, [[txtCel(String(d.recamaras||'')), d.tipo||'', d.uso||'']]);
+  if (fv.u) await patchRange(HP, `U${r}:U${r}`, [[fv.u]]); await patchRange(HP, `W${r}:Z${r}`, [[txtCel(String(d.recamaras||'')), d.tipo||'', d.uso||'', d.partic===''||d.partic==null?'':d.partic]]);
   if (sec!=='prev' && (d.hipMes>0 || d.hipSaldo>0)) { const hoy=new Date(); await patchRange(HP, `V${r}:V${r}`, [[toSerial(new Date(hoy.getFullYear(),hoy.getMonth(),1))]]); await asegurarEnTablaHip(r, d.nombre); }
   if (sec==='desoc') await arreglarTotDesoc();
   return r;
@@ -1824,7 +1831,7 @@ async function vPatrimonio(){
     <div class="chips">${[...(totFalt?[['llenar','⚠ Por llenar']]:[]),['todas','Todas'],['rent','Rentadas'],['desoc','Desocupadas'],['hip','Con hipoteca'],['prev','Preventa'],['viv','Vivienda propia'],['com','Uso comercial'],['fid','Fideicomisos']].map(([k,l])=>`<button class="chip ${filtro===k?'on':''}" data-pf="${k}">${l}</button>`).join('')}</div>
     ${lista.map(p=>`<button class="card" data-p="${p.row}" style="display:flex;flex-direction:column;gap:6px;text-align:left;width:100%;cursor:pointer">
       <div class="row" style="width:100%"><b style="font-size:15px;min-width:0">${esc(p.nombre)}</b><b class="num" style="font-size:16px;white-space:nowrap">${HM(p.sec==='prev'?p.compra:p.valor)}</b></div>
-      <div class="row small" style="width:100%;justify-content:flex-start;gap:8px;flex-wrap:wrap">${badge(p)}${p.tipo?`<span style="font-size:11px;font-weight:650;padding:3px 8px;border-radius:8px;background:var(--s2);color:var(--tx)">${esc(p.tipo)}${p.uso?' · '+esc(p.uso):''}</span>`:''}${p.mt2?`<span class="mut">${p.mt2} m²</span>`:''}${p.recamaras&&!/^n\/?a$/i.test(p.recamaras)?`<span class="mut">· ${esc(p.recamaras)} rec.</span>`:''}${p.estac?`<span class="mut">· ${esc(p.estac)} estac.</span>`:''}${p.renta&&p.sec!=='viv'?`<span class="mut">· renta ${fmt(p.renta)}</span>`:''}${p.dueno?`<span class="mut">· ${esc(p.dueno)}</span>`:''}</div>
+      <div class="row small" style="width:100%;justify-content:flex-start;gap:8px;flex-wrap:wrap">${badge(p)}${p.tipo?`<span style="font-size:11px;font-weight:650;padding:3px 8px;border-radius:8px;background:var(--s2);color:var(--tx)">${esc(p.tipo)}${p.uso?' · '+esc(p.uso):''}</span>`:''}${p.mt2?`<span class="mut">${p.mt2} m²</span>`:''}${esCom(p) ? (p.partic?`<span class="mut">· ${txtPct(p.partic)} de participación</span>`:'') : `${p.recamaras&&!/^n\/?a$/i.test(p.recamaras)?`<span class="mut">· ${esc(p.recamaras)} rec.</span>`:''}${p.estac?`<span class="mut">· ${esc(p.estac)} estac.</span>`:''}`}${p.renta&&p.sec!=='viv'?`<span class="mut">· renta ${fmt(p.renta)}</span>`:''}${p.dueno?`<span class="mut">· ${esc(p.dueno)}</span>`:''}</div>
       ${p.sec==='prev' ? `<div class="small"><span class="mut">Pagado</span> <b>${fmt(p.pagado)}</b> · <span class="mut">pendiente</span> <b style="color:var(--gd)">${fmt(p.pendiente)}</b>${p.entrega?` · entrega ${esc(p.entrega)}`:''}</div><div class="track"><i style="width:${p.compra?Math.min(100,p.pagado/p.compra*100):0}%;background:var(--gr)"></i></div>`
         : p.est && p.est.prox ? `<div class="small"><span class="mut">${esc(p.tabla.banco)} · debes</span> <b style="color:var(--err)">${fmt(p.est.saldo)}</b> · <span class="mut">próximo ${fechaTxt(p.est.prox.fecha)}</span> <b>${fmt(p.est.prox.pago)}</b><br><span class="mut">de ese pago: ${fmt(p.est.prox.capital)} a capital · ${fmt(p.est.prox.interes)} de interés · faltan ${txtMeses(p.est.restantes)} (termina ${p.est.fin.toLocaleDateString('es-MX',{month:'short',year:'numeric'})})</span></div>`
         : (p.hipMes>0||p.hipSaldo>0) ? `<div class="small"><span class="mut">Hipoteca</span> <b>${fmt(p.hipMes)}</b>/mes · <span class="mut">debes al banco</span> <b style="color:var(--err)">${fmt(p.hipSaldo)}</b>${p.hipTiempo>0?` · faltan ${txtMeses(p.hipTiempo)} (termina ${finHip(p.hipTiempo)})`:''}</div>` : '<div class="small mut">Sin hipoteca</div>'}
@@ -1843,8 +1850,8 @@ function valorCampo(sh, k, t){
   return t==='num' ? (raw===''?'':num(raw.replace(/,/g,''))) : raw;
 }
 function editarPropiedad(p){
-  const nueva = !p.row;
-  const camp = p.sec==='prev' ? P_PREVENTA : P_CAMPOS;
+  const nueva = !p.row; p.f = p.f || {};
+  const camp = campos(p);
   const sh=document.createElement('div'); sh.className='sheet'; document.body.appendChild(sh);
   const close=()=>sh.remove(); sh.onclick=e=>{ if(e.target===sh) close(); };
   const plusv = p.sec!=='prev' && p.compra && p.valor ? p.valor - p.compra : null;
@@ -1870,8 +1877,8 @@ function editarPropiedad(p){
         <div id="abr"></div></div></div>`; })() : ''}
     ${p.link?`<a class="btn sm ghost" href="${esc(p.link)}" target="_blank" rel="noopener" style="display:flex;align-items:center;justify-content:center;text-decoration:none">Ver link de referencia</a>`:''}
     ${!nueva&&faltan(p).length?`<div class="warn small">⚠ Te falta llenar: <b>${esc(faltan(p).join(', '))}</b>. Si algo no aplica, escribe N/A.</div>`:''}
-    ${camp.map(([c,k,l,t])=>{ const fal = (REQ[p.sec]||[]).includes(k) && vacio(p,k) || (k==='hipMes' && p.hipSaldo>0 && !(p.hipMes>0)) || (k==='hipSaldo' && p.hipMes>0 && !(p.hipSaldo>0));
-      if (t==='sel') { const ops = (camp.find(x=>x[1]===k)||[])[4]||[]; const fal3 = (REQ[p.sec]||[]).includes(k) && vacio(p,k); const cur = p[k]||'';
+    ${camp.map(([c,k,l,t])=>{ const fal = req(p).includes(k) && vacio(p,k) || (k==='hipMes' && p.hipSaldo>0 && !(p.hipMes>0)) || (k==='hipSaldo' && p.hipMes>0 && !(p.hipSaldo>0));
+      if (t==='sel') { const ops = (camp.find(x=>x[1]===k)||[])[4]||[]; const fal3 = req(p).includes(k) && vacio(p,k); const cur = p[k]||'';
         return `<label class="f" style="${fal3?'color:#7A5C16;font-weight:600':''}">${fal3?'⚠ ':''}${l}<select class="in" data-k="${k}" ${fal3?'style="border-color:var(--gd);background:#FFFCF4"':''}><option value="">${fal3?'Falta escoger':'—'}</option>${[...new Set([...ops, ...(cur&&!ops.includes(cur)?[cur]:[])])].map(o=>`<option ${o===cur?'selected':''}>${esc(o)}</option>`).join('')}</select></label>`; }
       if (t==='meses') { const n = Math.round(p[k]||0); const fal2 = (p.hipMes>0||p.hipSaldo>0) && !(n>0);
         return `<div class="f" style="display:flex;flex-direction:column;gap:6px;font-size:12px;${fal2?'color:#7A5C16;font-weight:600':'color:var(--mut)'}">${fal2?'⚠ ':''}${l}${n>0?` <span style="font-weight:400">· termina ${finHip(n)} · baja 1 mes cada mes</span>`:''}
@@ -1892,6 +1899,7 @@ function editarPropiedad(p){
       <button class="btn sm ghost" id="abreg">Ya lo aboné (opción 1): actualizar mi tabla</button></div>`;
     $('#abreg',sh).onclick=async()=>{ if(!confirm(`¿Registrar abono a capital de ${fmt(a)} a ${p.nombre}? Se recalcula tu tabla en la hoja ${HH}. Cuando el banco te mande la tabla nueva, mándamela para dejarla exacta.`)) return;
       try { await registrarAbono(p.tabla, p.est, a); close(); toast('✓ Abono registrado y tabla recalculada'); vPatrimonio(); } catch(e) { toast(e.message,true); } }; };
+  sh.querySelectorAll('select[data-k="uso"],select[data-k="tipo"]').forEach(el=>el.onchange=()=>{ const vals={}; sh.querySelectorAll('[data-k]').forEach(x=>{ if(!x.dataset.p) vals[x.dataset.k]=x.value; }); const q={ ...p, ...vals }; for (const [,k,,t] of campos(q)) if (t==='num') q[k]=vals[k]===undefined?p[k]:num(String(vals[k]).replace(/,/g,'')); close(); editarPropiedad(q); });
   const ps=$('#psec',sh); if(ps) ps.onchange=e=>{ const vals={}; sh.querySelectorAll('[data-k]').forEach(el=>vals[el.dataset.k]=el.value); close(); editarPropiedad({ ...p, ...vals, sec:e.target.value, estado: e.target.value==='desoc'?'DESOCUPADO':(p.estado||'') }); };
   const pd=$('#pdel',sh); if(pd) pd.onclick=async()=>{ if(!confirm(`¿Borrar ${p.nombre} de tu patrimonio? Se borra su renglón de la hoja PATRIMONIO${p.hipSaldo>0?' y su renglón en la tabla de hipotecas':''}.`)) return; pd.disabled=true;
     try { if (!DEMO) await borrarPropiedad(p); close(); toast('Propiedad borrada'); loadAll().catch(()=>{}); vPatrimonio(); } catch(e) { pd.disabled=false; toast(e.message,true); } };
