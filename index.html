@@ -92,7 +92,7 @@ a{color:var(--gd)}
 </head>
 <body>
 <div id="app"></div>
-<script>(function(){var V='202612181445';function chk(){try{fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():V}).then(function(t){t=(t||'').trim();if(t&&t!==V&&sessionStorage.getItem('fin-upd')!==t){sessionStorage.setItem('fin-upd',t);var u=new URL(location.href);u.searchParams.set('v',t);location.replace(u.toString())}}).catch(function(){})}catch(e){}}chk();document.addEventListener('visibilitychange',function(){if(!document.hidden)chk()})})();</script>
+<script>(function(){var V='202612201330';function chk(){try{fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():V}).then(function(t){t=(t||'').trim();if(t&&t!==V&&sessionStorage.getItem('fin-upd')!==t){sessionStorage.setItem('fin-upd',t);var u=new URL(location.href);u.searchParams.set('v',t);location.replace(u.toString())}}).catch(function(){})}catch(e){}}chk();document.addEventListener('visibilitychange',function(){if(!document.hidden)chk()})})();</script>
 <script>
 'use strict';
 /* ===== Configuración ===== */
@@ -275,7 +275,7 @@ async function loadAll(){
     getUsed('PATRIMONIO').catch(()=>null),
     getUsed(TABLA).catch(()=>null),
     loadMonth(m, true), loadMonth(prev, true),
-    getRange(MESES[m],'K6:K13').catch(()=>[]),
+    getRange(MESES[m],'K6:K20').catch(()=>[]),
     getRange('ENERO','A1:A1').catch(()=>[['']]),
   ]);
   S.resumen = res ? parseResumen(res) : null;
@@ -2198,7 +2198,8 @@ function captura(){
     sh.innerHTML = `<div class="panel" role="dialog" aria-label="Nuevo movimiento">
      <div class="row"><button class="chip" data-x aria-label="Cerrar" style="width:44px;height:44px;padding:0;display:flex;align-items:center;justify-content:center">${ic('x',20,2)}</button><h2 style="font-size:17px">Nuevo movimiento</h2><span style="width:44px"></span></div>
      <button class="btn ghost" id="dict" style="height:48px;display:flex;align-items:center;justify-content:center;gap:8px;${st.oyendo?'border-color:var(--err);color:var(--err)':''}">${svg('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',20)} ${st.oyendo?'Te escucho… toca para terminar':(st.pensando?'Entendiendo…':'Dictar')}</button>
-     ${st.oyendo?`<div class="card" style="display:flex;flex-direction:column;gap:6px;border-color:#E2C3BA"><span class="small" style="display:flex;align-items:center;gap:8px;color:var(--err)"><span class="pulso"></span> Habla con calma, no te corto en las pausas</span><div id="dichoVivo" style="font-size:16px">${esc(st.dicho||'')}</div></div>`:''}
+     ${st.oyendo||st.pensando?'':`<label class="small mut" style="display:flex;align-items:center;gap:8px;justify-content:center">Esperar callado antes de terminar <select id="dictEsp" class="in" style="height:32px;width:auto;font-size:13px;padding:0 8px">${[[3500,'3.5 s'],[5000,'5 s'],[7000,'7 s'],[10000,'10 s']].map(([v,l])=>`<option value="${v}" ${+ls.get('dictEspera',5000)===v?'selected':''}>${l}</option>`).join('')}</select></label>`}
+     ${st.oyendo?`<div class="card" style="display:flex;flex-direction:column;gap:6px;border-color:#E2C3BA"><span class="small" style="display:flex;align-items:center;gap:8px;color:var(--err)"><span class="pulso"></span> Habla con calma: termino cuando llevas ${Math.round(+ls.get('dictEspera',5000)/1000)} seg callado, o toca el botón de arriba</span><div id="dichoVivo" style="font-size:16px">${esc(st.dicho||'')}</div></div>`:''}
      ${st.dicho?`<div class="small mut" style="text-align:center">“${esc(st.dicho)}”</div>`:''}
      <div class="seg">${TIPOS.map(t=>`<button data-t="${t.k}" class="${st.tipo===t.k?'on':''}">${t.l}</button>`).join('')}</div>
      <div class="amt"><span>$</span><input id="m" inputmode="decimal" placeholder="0" value="${esc(st.monto)}" aria-label="Monto"></div>
@@ -2219,12 +2220,12 @@ function captura(){
     drawCats();
     sh.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>{st.cuenta=b.dataset.a;draw();});
     $('#ok',sh).onclick=()=>enviar(false);
-    $('#dict',sh).onclick=()=>dictar();
+    $('#dict',sh).onclick=()=>dictar(); const de=$('#dictEsp',sh); if (de) de.onchange=e=>ls.set('dictEspera', +e.target.value);
     if(!st.monto && document.activeElement!==d) setTimeout(()=>m.focus(),50);
   };
   function dictar(){
     if (S.oido) { S.oido.terminar(); return; }
-    const O = escuchar({ onUpdate: t => { st.dicho = t; const x = sh.querySelector('#dichoVivo'); if (x) x.textContent = t; },
+    const O = escuchar({ silencio: +ls.get('dictEspera', 5000), onUpdate: t => { st.dicho = t; const x = sh.querySelector('#dichoVivo'); if (x) x.textContent = t; },
       onFin: async t => { st.oyendo=false; if (!t) return draw(); st.dicho = t; st.pensando=true; draw();
         try { await interpretar(st.dicho); } catch(e) { toast(e.message, true); } st.pensando=false; draw(); } });
     if (!O || O.modo==='teclado') return; st.oyendo=true; st.dicho=''; draw();
