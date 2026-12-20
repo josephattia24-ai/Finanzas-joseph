@@ -92,7 +92,7 @@ a{color:var(--gd)}
 </head>
 <body>
 <div id="app"></div>
-<script>(function(){var V='202612201330';function chk(){try{fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():V}).then(function(t){t=(t||'').trim();if(t&&t!==V&&sessionStorage.getItem('fin-upd')!==t){sessionStorage.setItem('fin-upd',t);var u=new URL(location.href);u.searchParams.set('v',t);location.replace(u.toString())}}).catch(function(){})}catch(e){}}chk();document.addEventListener('visibilitychange',function(){if(!document.hidden)chk()})})();</script>
+<script>(function(){var V='202612201400';function chk(){try{fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():V}).then(function(t){t=(t||'').trim();if(t&&t!==V&&sessionStorage.getItem('fin-upd')!==t){sessionStorage.setItem('fin-upd',t);var u=new URL(location.href);u.searchParams.set('v',t);location.replace(u.toString())}}).catch(function(){})}catch(e){}}chk();document.addEventListener('visibilitychange',function(){if(!document.hidden)chk()})})();</script>
 <script>
 'use strict';
 /* ===== Configuración ===== */
@@ -249,7 +249,7 @@ function parseMonth(values){
 async function loadMonth(i, force){
   if (S.months[i] && !force) return S.months[i];
   const vals = await getRange(MESES[i], 'A30:AS330');
-  return (S.months[i] = parseMonth(vals));
+  const pm = parseMonth(vals); for (const T of TIPOS) pm[T.k].rows.forEach(r=>r.mes=i); return (S.months[i] = pm);
 }
 function parseResumen(v){
   const h = v[0].map(x=>norm(x));
@@ -293,7 +293,7 @@ function guardarFoto(){ try { if (DEMO || !S.file) return; const m=new Date().ge
   localStorage.setItem('foto', JSON.stringify({ f:S.file.id, t:Date.now(), resumen:S.resumen, patri:S.patri, tabla:S.tabla, tablaLast:S.tablaLast, cuentas:S.cuentas, year:S.year, months })); } catch(e) {} }
 function cargarFoto(){ try { const o = JSON.parse(localStorage.getItem('foto')||'null'); if (!o || !S.file || o.f!==S.file.id) return false;
   const fix = r => { if (r.fecha) r.fecha = new Date(r.fecha); return r; };
-  for (const i in o.months) for (const T of TIPOS) o.months[i][T.k].rows.forEach(fix);
+  for (const i in o.months) for (const T of TIPOS) o.months[i][T.k].rows.forEach(r=>{ fix(r); r.mes=+i; });
   Object.assign(S, { resumen:o.resumen, patri:o.patri, tabla:o.tabla||[], tablaLast:o.tablaLast||1, cuentas:o.cuentas||[], year:o.year, months:o.months||{} }); return true; } catch(e) { return false; } }
 
 /* ===== Clasificación (misma lógica que tu fórmula de Excel) ===== */
@@ -333,7 +333,7 @@ async function guardar(mv, forzar){
     await patchRange(TABLA, `A${rr}:B${rr}`, [[mv.cat, mv.regla.kw]]);
     S.tabla.push([mv.cat, mv.regla.kw]); S.tablaLast = rr;
   }
-  blk.rows.push({ row:r, fecha:mv.fecha, cat:mv.cat||'Por clasificar', desc:mv.desc, cuenta:mv.cuenta, monto:mv.monto, tipo:mv.tipo });
+  blk.rows.push({ row:r, mes:mi, fecha:mv.fecha, cat:mv.cat||'Por clasificar', desc:mv.desc, cuenta:mv.cuenta, monto:mv.monto, tipo:mv.tipo });
   blk.free = null; loadMonth(mi, true).catch(()=>{});
   ls.set('ultCuenta_'+mv.tipo, mv.cuenta);
   return { ok:true, hoja:MESES[mi], fila:r };
@@ -1063,8 +1063,8 @@ async function vChat(){
 
 function movsMes(i){ const m=S.months[i]; if(!m) return []; return TIPOS.flatMap(T=>m[T.k].rows).filter(r=>r.monto); }
 function itemHTML(r){
-  const T = TIPOS.find(t=>t.k===r.tipo); const neg = r.tipo!=='ingreso';
-  return `<div class="it"><div style="min-width:0"><div class="t">${esc(r.desc||r.cat||'—')}</div><div class="s">${esc(r.cat||'Por clasificar')} · ${esc(r.cuenta||'—')}${r.fecha?' · '+fechaTxt(r.fecha):''}</div></div><div class="num" style="text-align:right;white-space:nowrap">${(neg?'−':'+')+fmt(r.monto).replace('−','')}<div class="s">${T.l}</div></div></div>`;
+  const T = TIPOS.find(t=>t.k===r.tipo); const neg = r.tipo!=='ingreso'; const mes = r.mes!=null ? r.mes : (r.fecha ? r.fecha.getMonth() : null);
+  return `<div class="it" ${mes!=null&&r.row?`data-mv="${mes}|${r.tipo}|${r.row}" role="button" tabindex="0" style="cursor:pointer"`:''}><div style="min-width:0"><div class="t">${esc(r.desc||r.cat||'—')}</div><div class="s">${esc(r.cat||'Por clasificar')} · ${esc(r.cuenta||'—')}${r.fecha?' · '+fechaTxt(r.fecha):''}</div></div><div class="num" style="text-align:right;white-space:nowrap">${(neg?'−':'+')+fmt(r.monto).replace('−','')}<div class="s">${T.l}</div></div></div>`;
 }
 
 const OCULTO = '$ •••••';
@@ -1264,6 +1264,7 @@ async function vMovs(){
    <input class="in" id="q" placeholder="Buscar descripción, categoría o cuenta" value="${esc(S.busca)}">
    <div class="chips" id="ft">${[['todos','Todos'],...TIPOS.map(t=>[t.k,t.l+'s'])].map(([k,l])=>`<button class="chip ${S.filtro===k?'on':''}" data-k="${k}">${l}</button>`).join('')}</div>
    <div id="tot" class="small mut"></div>
+   <div class="small mut">Toca un movimiento para editarlo o borrarlo.</div>
    <div class="list card" id="lst" style="padding:4px 14px"><div class="spin" style="margin:16px auto"></div></div>
   </div>`);
   $('#mes').onchange=e=>{S.sel=+e.target.value;render();};
@@ -1274,6 +1275,73 @@ async function vMovs(){
   $('#q').oninput=e=>{S.busca=e.target.value;draw();};
   try{ await loadMonth(sel); draw(); }catch(e){ $('#lst').innerHTML=`<div class="it" style="color:var(--err)">${esc(e.message)}</div>`; }
 }
+
+/* ===== Editar un movimiento desde la lista (Movs / Inicio) ===== */
+function fechaInput(d){ if (!d) return ''; const z=n=>String(n).padStart(2,'0'); return `${d.getFullYear()}-${z(d.getMonth()+1)}-${z(d.getDate())}`; }
+function catsConocidas(){ const set = new Set(); for (const k of Object.keys(S.months)) for (const T of TIPOS) for (const r of S.months[k][T.k].rows) if (r.cat && r.cat!=='Por clasificar' && isNaN(r.cat)) set.add(r.cat); for (const [c] of (S.tabla||[])) if (c) set.add(String(c).trim()); return [...set].sort((a,b)=>a.localeCompare(b,'es')); }
+function editarMov(mes, tipo, row){
+  const blk = S.months[mes] && S.months[mes][tipo]; const r = blk && blk.rows.find(x=>x.row===row); if (!r) return toast('No encontré ese movimiento, actualiza la pantalla.', true);
+  const T0 = TIPOS.find(t=>t.k===tipo);
+  const ctas = [...new Set([...(S.cuentas||[]), r.cuenta].filter(Boolean))]; const cats = [...new Set([r.cat||'Por clasificar', 'Por clasificar', ...catsConocidas()])];
+  const sh=document.createElement('div'); sh.className='sheet'; document.body.appendChild(sh);
+  const close=()=>sh.remove(); sh.onclick=e=>{ if(e.target===sh) close(); };
+  sh.innerHTML = `<div class="panel" role="dialog" aria-label="Editar movimiento">
+    <div class="row"><button class="chip" data-x aria-label="Cerrar" style="width:44px;height:44px;padding:0;display:flex;align-items:center;justify-content:center">${ic('x',20,2)}</button><h2 style="font-size:17px">Editar movimiento</h2><span style="width:44px"></span></div>
+    <label class="f">Monto<input class="in" id="em" inputmode="decimal" value="${r.monto}" style="font-size:22px;height:54px;font-weight:600"></label>
+    <div class="grid2"><label class="f">Tipo<select class="in" id="et">${TIPOS.map(t=>`<option value="${t.k}" ${t.k===tipo?'selected':''}>${t.l}</option>`).join('')}</select></label>
+      <label class="f">Fecha<input class="in" id="ef" type="date" value="${fechaInput(r.fecha)}"></label></div>
+    <label class="f">Cuenta<select class="in" id="ec">${ctas.map(c=>`<option ${c===r.cuenta?'selected':''}>${esc(c)}</option>`).join('')}</select></label>
+    <label class="f">Categoría<select class="in" id="ek">${cats.map(c=>`<option ${c===(r.cat||'Por clasificar')?'selected':''}>${esc(c)}</option>`).join('')}<option value="__otra">+ Otra categoría…</option></select></label>
+    <input class="in" id="ek2" placeholder="Escribe la categoría nueva" style="display:none" autocomplete="off">
+    <label class="f">Descripción<input class="in" id="ed" value="${esc(r.desc)}" autocomplete="off"></label>
+    <button class="btn" id="eok">Guardar cambios</button>
+    <button class="btn sm ghost" id="edel" style="color:var(--err);border-color:#E2C3BA">Borrar este movimiento</button>
+    <span class="small mut">Se cambia directo en tu Excel, en la hoja de ${MESES[mes][0]+MESES[mes].slice(1).toLowerCase()} (fila ${row}).</span>
+  </div>`;
+  $('[data-x]',sh).onclick=close;
+  $('#ek',sh).onchange=e=>{ const o=$('#ek2',sh); o.style.display = e.target.value==='__otra' ? '' : 'none'; if (e.target.value==='__otra') o.focus(); };
+  const hoja = MESES[mes]; const [cf,,,,cm] = T0.c;
+  const recargar = async (meses) => { for (const m of new Set(meses)) await loadMonth(m, true); try { await loadAll(); } catch(e) {} S.ctxIA = null; guardarFoto(); render(); };
+  $('#eok',sh).onclick = async () => {
+    const monto = num(String($('#em',sh).value).replace(/,/g,'')); if (!(monto>0)) return toast('Pon un monto mayor a cero', true);
+    const tipoN = $('#et',sh).value; const fd = $('#ef',sh).value; const fecha = fd ? new Date(+fd.slice(0,4), +fd.slice(5,7)-1, +fd.slice(8,10)) : r.fecha;
+    let cat = $('#ek',sh).value; if (cat==='__otra') { cat = $('#ek2',sh).value.trim(); if (!cat) return toast('Escribe la categoría', true); }
+    const cuenta = $('#ec',sh).value, desc = $('#ed',sh).value.trim();
+    const b=$('#eok',sh); b.disabled=true; b.textContent='Guardando…';
+    try {
+      if (fecha && fecha.getFullYear() !== S.year) throw new Error(`Esa fecha es de ${fecha.getFullYear()}; tu Excel es de ${S.year}.`);
+      const mesN = fecha ? fecha.getMonth() : mes;
+      if (tipoN === tipo && mesN === mes) {
+        // mismo renglón: solo se cambian las celdas que cambiaron (si la categoría era fórmula y no la tocas, se queda la fórmula)
+        const fx = DEMO ? [r.fecha?toSerial(r.fecha):'', r.cat, r.desc, r.cuenta, r.monto] : (await g(ws(hoja)+`/range(address='${cf}${row}:${cm}${row}')?$select=formulas`)).formulas[0];
+        const nv = [...fx];
+        if (fecha && (!r.fecha || toSerial(fecha)!==toSerial(r.fecha))) nv[0] = toSerial(fecha);
+        if (cat !== (r.cat||'Por clasificar')) nv[1] = cat;
+        if (desc !== r.desc) nv[2] = desc;
+        if (cuenta !== r.cuenta) nv[3] = cuenta;
+        if (Math.abs(monto - r.monto) > 0.004) nv[4] = monto;
+        await patchRange(hoja, `${cf}${row}:${cm}${row}`, [nv]);
+        await recargar([mes]);
+      } else {
+        // cambió de tipo o de mes: se mueve al bloque/hoja correcto y se borra el renglón original
+        const res = await guardar({ tipo:tipoN, fecha: fecha || new Date(S.year, mes, 1), cat, desc, cuenta, monto }, true);
+        if (res && res.dup) throw new Error('No se pudo mover');
+        await patchRange(hoja, `${cf}${row}:${cm}${row}`, [['','','','','']]);
+        await recargar([mes, mesN]);
+      }
+      close(); toast('Movimiento actualizado ✓');
+    } catch(e) { toast(e.message, true); b.disabled=false; b.textContent='Guardar cambios'; }
+  };
+  let seguro = false;
+  $('#edel',sh).onclick = async () => {
+    const b=$('#edel',sh); if (!seguro) { seguro = true; b.textContent = `Toca otra vez para borrar ${fmt(r.monto)} · ${r.desc||r.cat}`; b.style.background='var(--err)'; b.style.color='#fff'; return; }
+    b.disabled=true; b.textContent='Borrando…';
+    try { await patchRange(hoja, `${cf}${row}:${cm}${row}`, [['','','','','']]); await recargar([mes]); close(); toast('Movimiento borrado'); }
+    catch(e) { toast(e.message, true); b.disabled=false; }
+  };
+}
+document.addEventListener('click', e => { const it = e.target.closest && e.target.closest('[data-mv]'); if (!it || DEMO_BLOQ()) return; const [m,t,row] = it.dataset.mv.split('|'); editarMov(+m, t, +row); });
+const DEMO_BLOQ = () => !!ls.get('asist') || !!document.querySelector('.sheet'); // la asistente no edita; no abrir si ya hay otra ventana
 
 function vAjustes(){
   shell(`<header class="top"><div><h1>Ajustes</h1></div></header>
