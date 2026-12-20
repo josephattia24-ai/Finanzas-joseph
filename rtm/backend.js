@@ -54,7 +54,7 @@ const ready = (async () => {
   let recovering = false;
   sb.auth.onAuthStateChange((ev, s) => { if (ev === 'PASSWORD_RECOVERY') recovering = true; if (ev === 'SIGNED_OUT') location.reload(); if (s) session = s; });
   const { data } = await sb.auth.getSession(); session = data.session;
-  if (session && (recovering || /type=recovery/.test(location.hash))) { await newPassword(); history.replaceState(null, '', location.pathname); }
+  if (session && (recovering || /type=(recovery|invite)/.test(location.hash))) { await newPassword(); history.replaceState(null, '', location.pathname); }
   if (!session) session = await loginScreen();
   for (;;) {
     const { data: p } = await sb.from('profiles').select('*').eq('user_id', session.user.id).maybeSingle();
