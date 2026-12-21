@@ -222,3 +222,6 @@ th[data-col].droptarget{box-shadow:inset 3px 0 0 var(--g);background:var(--g2)}
 .aisug button{text-align:left;white-space:normal}
 @media (max-width:899px){.aiform{bottom:64px}}
 body.auth.navmin #app,body.auth #app{grid-template-columns:minmax(0,1fr)!important}
+/* Barra inferior: se esconde al bajar y regresa al subir (más espacio y sin que se quede flotando a media pantalla) */
+#tabs{transition:transform .22s ease, visibility .22s}
+body.tabsHide #tabs{transform:translateY(120%);visibility:hidden}

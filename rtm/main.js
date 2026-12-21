@@ -137,3 +137,13 @@ setInterval(() => { if (ready && RTM._day !== RTM.today()) { RTM._day = RTM.toda
   document.addEventListener('touchmove', e => { if (d && d.on) e.preventDefault(); }, {passive:false});
   document.addEventListener('contextmenu', e => { if (e.target.closest('th[data-col]')) e.preventDefault(); });
 })();
+/* Barra inferior: se esconde al bajar, regresa al subir o al llegar arriba */
+(() => { let last = window.scrollY, ticking = false;
+  const upd = () => { const y = Math.max(0, window.scrollY), d = y - last;
+    if (y < 60) document.body.classList.remove('tabsHide');
+    else if (d > 6) document.body.classList.add('tabsHide');
+    else if (d < -6) document.body.classList.remove('tabsHide');
+    if (Math.abs(d) > 6 || y < 60) last = y; ticking = false; };
+  window.addEventListener('scroll', () => { if (!ticking) { ticking = true; requestAnimationFrame(upd); } }, { passive: true });
+  window.addEventListener('hashchange', () => { document.body.classList.remove('tabsHide'); last = window.scrollY; });
+})();
