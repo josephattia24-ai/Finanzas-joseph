@@ -298,10 +298,12 @@ A.furnDetail = ({pid, f}) => { const D = RTM.D();
   L.sort((a,b) => f === 'falta' ? b.m.bal - a.m.bal : (b.m.paid - a.m.paid) || a.u.localeCompare(b.u,'es',{numeric:true}));
   const cur = (deals[0]||{}).currency || 'MXN'; const sP = L.reduce((a,o)=>a+o.m.paid,0), sF = L.reduce((a,o)=>a+o.m.bal,0), sT = L.reduce((a,o)=>a+o.m.total,0);
   const tit = { cobrado:'Muebles · quién ya pagó', falta:'Muebles · quién debe', todos:'Muebles · todos los deptos' }[f] || 'Muebles';
-  const sub = `${L.length} depto${L.length===1?'':'s'} · Pagado ${esc(fmtM(sP,cur))} · Falta ${esc(fmtM(sF,cur))}`;
-  const rows = L.map(o => `<tr class="lk" data-act="furnGo" data-id="${esc(o.x.id)}" style="cursor:pointer"><td><b>${esc(o.cli)}</b><div class="sm mut">Depto ${esc(o.u)}</div></td><td class="n num">${esc(fmtM(o.m.total,cur))}</td><td class="n num" style="color:var(--gr,#2E6B47)"><b>${esc(fmtM(o.m.paid,cur))}</b></td><td class="n num">${o.m.bal?`<b>${esc(fmtM(o.m.bal,cur))}</b>`:pill('Liquidado','g')}</td></tr>`);
-  const tot = L.length ? `<tr><td><b>Total</b></td><td class="n num"><b>${esc(fmtM(sT,cur))}</b></td><td class="n num"><b>${esc(fmtM(sP,cur))}</b></td><td class="n num"><b>${esc(fmtM(sF,cur))}</b></td></tr>` : '';
-  RTM.modal(RTM.mhead(tit, sub) + `<div class="mb">${L.length ? table([['Cliente / depto'],['Total','n'],['Pagado','n'],['Falta','n']], rows.concat(tot?[tot]:[]), {stack:false}) : RTM.empty(f==='cobrado'?'Nadie ha pagado muebles todavía':'No hay deptos aquí')}<p class="sm mut" style="margin-top:10px">Toca un cliente para ver sus pagos de muebles o registrar uno nuevo.</p></div>`, {wide:true});
+  const $m = c => esc(fmtM(c,cur).replace(/\.00(?=\D|$)/,'').replace(/\s?MXN$/,''));
+  const fila = o => `<div class="card lk" data-act="furnGo" data-id="${esc(o.x.id)}" role="button" tabindex="0" style="cursor:pointer;padding:12px 14px;margin-bottom:8px">
+      <div class="row" style="justify-content:space-between;align-items:baseline;gap:8px"><b>${esc(o.cli)}</b><span class="sm mut" style="white-space:nowrap">Depto ${esc(o.u)}</span></div>
+      <div class="row sm" style="justify-content:space-between;gap:8px;margin-top:6px;flex-wrap:wrap"><span>Pagado <b class="num" style="color:#2E6B47">${$m(o.m.paid)}</b></span><span>${o.m.bal?`Falta <b class="num">${$m(o.m.bal)}</b>`:pill('Liquidado','g')}</span><span class="mut">de ${$m(o.m.total)}</span></div></div>`;
+  const resumen = L.length ? `<div class="card" style="padding:12px 14px;margin-bottom:12px;background:var(--bg2,#F6F1E7)"><div class="row sm" style="justify-content:space-between;gap:8px;flex-wrap:wrap"><span>Total <b class="num">${$m(sT)}</b></span><span>Pagado <b class="num" style="color:#2E6B47">${$m(sP)}</b></span><span>Falta <b class="num">${$m(sF)}</b></span></div></div>` : '';
+  RTM.modal(RTM.mhead(tit, `${L.length} depto${L.length===1?'':'s'}`) + `<div class="mb">${L.length ? resumen + L.map(fila).join('') : RTM.empty(f==='cobrado'?'Nadie ha pagado muebles todavía':'No hay deptos aquí')}<p class="sm mut" style="margin-top:10px">Toca un cliente para ver sus pagos de muebles o registrar uno nuevo.</p></div>`);
 };
 A.furnGo = ({id}) => { RTM.tabState['d'+id] = 'mue'; RTM.closeModal(); RTM.go('operacion-'+id); };
 A.editFurn = ({id}) => { if (!need('all')) return; const x = RTM.get('deals', id), f = x.furniture || {};
