@@ -1,0 +1,64 @@
+# MY CAPITAL — Contexto del proyecto (para continuar en futuras sesiones)
+
+Última actualización: 21 dic 2026 · Versión 0.2 (adaptada a iPhone)
+
+## Qué es
+Plataforma de inversión inmobiliaria en coinversión para MY CAPITAL (Joseph Attia y socios). Documento maestro: secciones 1–27 (recibido en dos partes).
+
+## Arquitectura actual (v0.1)
+- App web publicada como artifact de Claude, base de datos en la nube del artifact (`db`), archivos privados (`assets`), descargas (`downloads`).
+- Archivos:
+  - `engine.js` — motor financiero puro (centavos enteros, sin flotantes en registros). Fuente única de cálculos para pantalla, Excel y PDF.
+  - `suite.js` — pruebas obligatorias secc. 24 (Plaza Demo) y 25. Corre en node (`node suite.js`) y dentro de la app (Pruebas del sistema).
+  - `test.js` — pruebas unitarias del motor (`node test.js`).
+  - `data.js` — capa de datos: una colección `mc_<entidad>` por tipo, un documento por registro; candado (lease) por proyecto para reservas; fallback a almacenamiento local.
+  - `seed.js` — entorno de demostración ficticio (solo con botón).
+  - `app.js` — núcleo de interfaz, permisos por perfil, cálculos compartidos (K), gráficas, formularios, exportaciones.
+  - `v_inv.js` — portal del inversionista. `v_admin.js` — administración. `v_exec.js` — dirección, adquisiciones, asistente, socios, aliados, reportes, bitácora, pruebas, configuración.
+
+## Arquitectura de producción recomendada (siguiente fase)
+Next.js + TypeScript + PostgreSQL (Supabase) con Row Level Security por titular/proyecto, auth con invitación + MFA, almacenamiento privado con URLs firmadas, transacciones atómicas para reservas y conciliación, respaldos automáticos, PWA instalable. Portar `engine.js` a TypeScript tal cual (sus pruebas viajan con él).
+
+## Limitaciones conocidas (no presentar como terminadas)
+1. Permisos por titular se aplican en la app, NO en el servidor → no dar acceso a inversionistas externos hasta producción.
+2. Usuarios: selector de usuario/perfil (sin contraseña ni MFA).
+3. Estados de cuenta bancarios en PDF: pendiente. CSV y Excel funcionan.
+4. Notificaciones correo/WhatsApp/push: pendiente.
+5. Fotografías y galería: placeholder ilustrado; falta carga de fotos por proyecto.
+6. Ocupación económica: requiere renta de mercado de áreas vacías.
+7. IVA a favor (JAC): requiere saldo fiscal real.
+8. PWA instalable: requiere dominio propio (service workers bloqueados en artifacts).
+9. Mercado interno, asambleas, votaciones: etapa 4 (cesiones ya implementadas).
+10. La participación propia de MY CAPITAL se excluye de la distribución a inversionistas y se valida como "explicada"; falta definir su tratamiento (tesorería vs. distribución a MY CAPITAL).
+
+## Decisiones pendientes de Joseph
+- Base de la comisión de administración (3%): ¿sobre renta con IVA o sin IVA? (las cifras de JAC del documento cuadran con renta cobrada incluyendo IVA).
+- Términos de aliados (25% equity, escalones 15%/18%, 65% en venta): definir con abogados antes de activar.
+- Porcentajes definitivos entre socios (hoy 20% c/u provisional).
+- Tratamiento fiscal por proyecto (no aplicar el 0.9 pts de Monterrey a todos).
+- Plaza Toscana: conciliar 15.53% publicado vs 15.54% con cifras redondeadas.
+- Fecha de WeWork (11-jul-2034) pendiente de cotejo contractual.
+
+## Pruebas ejecutadas (20 dic 2026)
+- Motor: 13/13 unitarias; 18/18 obligatorias (Plaza Demo completa y pruebas 1–16, 19).
+- Navegador (Chrome headless): todas las pantallas sin errores JS; flujos E2E 24/24 (doble autorización, pagos parciales, sobrepago bloqueado, inventario, saldo a favor, duplicados, devolución, reimportación, aislamiento de inversionista, persistencia, 390/768/1440 sin desbordamiento).
+- Capacidad: 50 propiedades, 1,000 inversionistas, 6,650 cuotas → pantallas en 70–190 ms (aportaciones paginadas).
+
+## v0.2 — Adaptación a iPhone (21 dic 2026)
+- Encabezado compacto con botón de sesión (iniciales) que abre una hoja inferior: usuario, perfil, ocultar cantidades, modo oscuro, idioma.
+- Barra inferior de 4 accesos por perfil + "Más"; respeta la zona segura del iPhone.
+- Formularios como hojas inferiores; teclado numérico en importes; sin abrir teclado automáticamente.
+- Tablas se convierten en tarjetas en pantallas angostas; gráficas dibujadas al ancho real (sin texto deformado).
+- Cierre mensual con renglones legibles; adquisiciones y simulador muestran resultados primero en celular.
+- Probado en iPhone SE (375), 15/16 (393) y Pro Max (430): 32 pantallas sin desbordes ni errores; flujos E2E 24/24.
+
+## v0.3 — App propia (21 dic 2026)
+- URL: https://josephattia24-ai.github.io/Finanzas-joseph/mycapital/ (carpeta `mycapital/` del repo josephattia24-ai/Finanzas-joseph, mismo esquema que RTM).
+- Supabase: organización "MY CAPITAL" (plan gratis), proyecto `mycapital`, ref `yxljliabyvhivzvxnmlk` (East US). Esquema en `sql/schema.sql`.
+- Tabla genérica `docs(col,id,data jsonb)` con colecciones `mc_*`, historial automático `docs_history`, archivos privados en bucket `mycapital`.
+- Seguridad en servidor (RLS): perfiles en `profiles.roles[]` + `investor_id`. Inversionista solo lee filas con su `investorId`; no puede marcar pagos conciliados ni escribir a nombre de otro. Probado con transacción revertida (15/15 controles).
+- Reserva atómica: función `mc_reserve` (bloqueo por proyecto + revisión de disponibilidad). Inventario público por proyecto en `mc_inventory` (trigger).
+- El primer usuario que se registra queda como dirección; los demás sin acceso hasta que dirección les asigne perfiles (Configuración → Usuarios).
+- "Simular usuario" solo existe mientras `settings.demo = true` (entorno de demostración) y solo para dirección.
+- Cada despliegue: actualizar `version.txt` y los `?v=` de index.html (la app se recarga sola al detectar versión nueva).
+- Pruebas: local (`node test.js`, `node suite.js`), E2E en navegador, e integración con servidor simulado.
