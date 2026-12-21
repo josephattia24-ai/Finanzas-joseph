@@ -52,8 +52,11 @@ const ready = (async () => {
   let recovering = false;
   sb.auth.onAuthStateChange((ev, s) => { if (ev === 'PASSWORD_RECOVERY') recovering = true; if (ev === 'SIGNED_OUT') location.reload(); if (s) session = s; });
   const { data } = await sb.auth.getSession(); session = data.session;
+  // Enlace de correo vencido o ya usado: se limpia la dirección y se avisa en el login
+  let linkMsg = '';
+  if (/error_description=/.test(location.hash)) { const q = new URLSearchParams(location.hash.slice(1)); linkMsg = /expired|invalid/i.test(q.get('error_description') || '') ? 'Ese enlace del correo ya se usó o venció. Entra con tu correo y contraseña.' : (q.get('error_description') || ''); history.replaceState(null, '', location.pathname); }
   if (session && (recovering || /type=(recovery|invite)/.test(location.hash))) { await newPassword(); history.replaceState(null, '', location.pathname); }
-  if (!session) session = await loginScreen();
+  if (!session) session = await loginScreen(linkMsg);
   for (;;) {
     const { data: p } = await sb.from('profiles').select('*').eq('user_id', session.user.id).maybeSingle();
     profile = p;

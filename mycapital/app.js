@@ -289,7 +289,7 @@
       const active = document.activeElement; if (active && $('#view').contains(active) && /INPUT|TEXTAREA|SELECT/.test(active.tagName) && !active.dataset.chg) return; // no interrumpir captura
       K.clear(); renderTop(); renderNav();
       const def = U.views[st.view];
-      if (!def) { $('#view').innerHTML = '<div class="empty">Pantalla no encontrada</div>'; return; }
+      if (!def) { const d = DEFAULT[st.role] || 'inicio'; if (st.view !== d && U.views[d]) { st.view = d; st.param = ''; history.replaceState(null, '', location.pathname + location.search); renderQueued = false; return U.render(); } $('#view').innerHTML = '<div class="empty">Pantalla no encontrada</div>'; return; }
       if (!U.allowed(st.view)) { $('#view').innerHTML = `<div class="card empty"><h2 style="font-family:var(--serif)">Acceso denegado</h2><p>Tu perfil (${esc(ROLE_LABEL[st.role])}) no tiene permiso para esta sección.</p></div>`; $('#title').textContent = 'Acceso denegado'; return; }
       $('#title').textContent = t(typeof def.title === 'function' ? def.title(st.param) : def.title);
       if (Store.isEmpty() && !def.noData) { $('#view').innerHTML = emptyState(); return; }
@@ -307,7 +307,15 @@
     if (location.hash !== h) history.replaceState(null, '', h);
     $('#side').classList.remove('open'); window.scrollTo(0, 0); U.render();
   };
-  const fromHash = () => { const h = location.hash.slice(1); if (!h) return [DEFAULT[st.role], '']; const i = h.indexOf('-'); return i < 0 ? [h, ''] : [h.slice(0, i), h.slice(i + 1)]; };
+  /* Lee la pantalla de la dirección. Cualquier cosa que no sea una pantalla de la app (restos de enlaces de
+     correo como #access_token o #error, o direcciones viejas guardadas en el ícono) lleva al inicio del perfil. */
+  const fromHash = () => {
+    const h = decodeURIComponent(location.hash.slice(1));
+    if (!h || /[=&]/.test(h)) { if (h) history.replaceState(null, '', location.pathname + location.search); return [DEFAULT[st.role] || 'inicio', '']; }
+    const i = h.indexOf('-'); const v = i < 0 ? h : h.slice(0, i);
+    if (!U.views[v]) { history.replaceState(null, '', location.pathname + location.search); return [DEFAULT[st.role] || 'inicio', '']; }
+    return [v, i < 0 ? '' : h.slice(i + 1)];
+  };
 
   /* ---------- Eventos ---------- */
   document.addEventListener('click', async (e) => {
@@ -368,7 +376,7 @@
       if (U.realUser()) { if (!U.canSimulate() || !Store.get('users', st.userId)) st.userId = U.realUser().id; }
       else if (!Store.get('users', st.userId) && Store.all('users').length) { st.userId = Store.all('users')[0].id; }
       const roles = U.me().roles || ['direccion']; if (!roles.includes(st.role)) st.role = roles[0];
-      const [v, p] = fromHash(); st.view = U.views[v] ? v : DEFAULT[st.role]; st.param = p;
+      const [v, p] = fromHash(); st.view = U.views[v] ? v : (DEFAULT[st.role] || 'inicio'); st.param = p;
       U.render();
       Store.subscribe(() => { K.clear(); U.render(); });
     });
