@@ -92,7 +92,7 @@ a{color:var(--gd)}
 </head>
 <body>
 <div id="app"></div>
-<script>(function(){var V='202612211400';function chk(){try{fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():V}).then(function(t){t=(t||'').trim();if(t&&t!==V&&sessionStorage.getItem('fin-upd')!==t){sessionStorage.setItem('fin-upd',t);var u=new URL(location.href);u.searchParams.set('v',t);location.replace(u.toString())}}).catch(function(){})}catch(e){}}chk();document.addEventListener('visibilitychange',function(){if(!document.hidden)chk()})})();</script>
+<script>(function(){var V='202612211415';function chk(){try{fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():V}).then(function(t){t=(t||'').trim();if(t&&t!==V&&sessionStorage.getItem('fin-upd')!==t){sessionStorage.setItem('fin-upd',t);var u=new URL(location.href);u.searchParams.set('v',t);location.replace(u.toString())}}).catch(function(){})}catch(e){}}chk();document.addEventListener('visibilitychange',function(){if(!document.hidden)chk()})})();</script>
 <script>
 'use strict';
 /* ===== Configuración ===== */
@@ -1472,7 +1472,7 @@ async function vAsistente(){
      <label class="f">Nota (opcional)<input class="in" id="n" value="${esc(st.nota)}" autocomplete="off"></label>
      <div id="msg"></div>
      <button class="btn" id="ok">Enviar</button>
-     <div class="sec"><h2>Tus capturas</h2><div class="list card" style="padding:4px 14px">${mios.length ? mios.map(x=>`<div class="it" ${x.estado!=='borrado'?`data-ci="${esc(x.id)}" role="button" tabindex="0" style="cursor:pointer"`:'style="opacity:.55"'}><div style="min-width:0"><div class="t">${esc(x.desc)}</div><div class="s">${esc(x.cuenta)} · ${fechaTxt(isoDate(x.fecha))} · ${TIPOS.find(t=>t.k===x.tipo).l} · <b style="color:${x.cambioError?'var(--err)':x.cambioPend?'var(--gd)':x.estado==='aprobado'?'#2E6B47':x.estado==='rechazado'||x.estado==='borrado'?'var(--err)':'var(--gd)'}">${x.cambioError?'⚠ '+esc(x.cambioError):x.cambioPend==='borrar'?'Borrando…':x.cambioPend?'Cambio enviado':(ESTADO_TXT[x.estado]||'')}</b></div></div><div style="text-align:right"><div class="num">${fmt(x.monto)}</div>${x.estado!=='borrado'?'<div class="small mut" style="font-size:11px">Editar ›</div>':''}</div></div>`).join('') : '<div class="it mut">Aún no has capturado nada.</div>'}</div><div class="small mut" style="padding:6px 2px">Toca una captura para corregirla o borrarla.</div></div>
+     <div class="sec"><h2>Tus capturas</h2><div class="list card" style="padding:4px 14px">${mios.length ? mios.map(x=>`<div class="it" ${x.estado!=='borrado'?`data-ci="${esc(x.id)}" role="button" tabindex="0" style="cursor:pointer"`:'style="opacity:.55"'}><div style="min-width:0"><div class="t">${esc(x.desc)}</div><div class="s">${esc(x.cuenta)} · ${fechaTxt(isoDate(x.fecha))} · ${TIPOS.find(t=>t.k===x.tipo).l} · <b style="color:${x.cambioError?'var(--err)':x.cambioPend?'var(--gd)':x.estado==='aprobado'?'#2E6B47':x.estado==='rechazado'||x.estado==='borrado'?'var(--err)':'var(--gd)'}">${x.cambioError?'⚠ '+esc(x.cambioError):x.cambioPend==='borrar'?'Borrando… (espera a que Joseph abra su app)':x.cambioPend?'Cambio enviado (espera a que Joseph abra su app)':x.cambioHecho&&x.estado==='aprobado'?'Corregido en el Excel ✓':x.estado==='borrado'&&x.cambioHecho?'Borrado del Excel ✓':(ESTADO_TXT[x.estado]||'')}</b></div></div><div style="text-align:right"><div class="num">${fmt(x.monto)}</div>${x.estado!=='borrado'?'<div class="small mut" style="font-size:11px">Editar ›</div>':''}</div></div>`).join('') : '<div class="it mut">Aún no has capturado nada.</div>'}</div><div class="small mut" style="padding:6px 2px">Toca una captura para corregirla o borrarla.</div></div>
      <button class="btn sm ghost" id="out" style="border-color:#D6CDBC;color:var(--mut)">Cerrar sesión</button>
     </div>`;
     $('#atab').querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{ st.tab=b.dataset.tab; pintar(); scrollTo(0,0); });
@@ -1573,6 +1573,16 @@ async function vAsistente(){
     $('#app').innerHTML = `<div class="center"><h1>Sin acceso</h1><p class="mut">No pude abrir el archivo de capturas. Pídele a Joseph que te vuelva a mandar el link.</p><p class="small" style="color:var(--err)">${esc(e.message)}</p><button class="btn" id="re">Reintentar</button></div>`; $('#re').onclick=cargar; } }
   $('#app').innerHTML = `<div class="center"><div class="spin"></div></div>`;
   await cargar();
+  // Se actualiza sola: cada 15 s (y al volver a la app) revisa si Joseph ya aplicó sus cambios
+  const ocupada = () => document.hidden || document.querySelector('.sheet') || (document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName));
+  const revisar = async () => { if (ocupada() || S.asistRev) return; S.asistRev = true;
+    try { const n = await capLeer(ref); const antes = JSON.stringify(cap.data), ahora = JSON.stringify(n.data);
+      if (antes !== ahora && !ocupada()) { const y = scrollY; const prev = cap.data; cap = n; pintar(); scrollTo(0, y);
+        const hechos = (n.data.items||[]).filter(it => it.cambioHecho && !(prev.items||[]).some(p0 => p0.id===it.id && p0.cambioHecho===it.cambioHecho)).length;
+        if (hechos) toast(`✓ ${hechos} cambio${hechos>1?'s':''} ya quedó en el Excel de Joseph`); } }
+    catch(e) {} finally { S.asistRev = false; } };
+  clearInterval(S.asistTimer); S.asistTimer = setInterval(revisar, 15000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) revisar(); });
 }
 
 /* Pantalla de Joseph: aprobar capturas */
@@ -1646,7 +1656,7 @@ async function aplicarCambiosCap(ref, cap){
     await capGuardar(ref, D => { D.capCambios = (D.capCambios||[]).filter(x=>x.id!==cb.id); const it = (D.items||[]).find(y=>y.id===cb.itemId); if (!it) return;
       delete it.cambioPend;
       if (res !== 'ok') { it.cambioError = res; return; } delete it.cambioError;
-      if (cb.accion === 'borrar') { it.estado = 'borrado'; delete it.ubic; } else { Object.assign(it, cb.data); if (nuevaUbic) it.ubic = nuevaUbic; } });
+      it.cambioHecho = new Date().toISOString(); if (cb.accion === 'borrar') { it.estado = 'borrado'; delete it.ubic; } else { Object.assign(it, cb.data); if (nuevaUbic) it.ubic = nuevaUbic; } });
     if (res === 'ok') n++;
   }
   return n;
@@ -2557,6 +2567,13 @@ async function refrescarSilencioso(){
   REFRESCANDO = false;
 }
 setInterval(refrescarSilencioso, 90000);
+/* Revisión rápida (solo lee el archivo pequeño de la asistente): si mandó algo, se aplica en ≤30 s */
+setInterval(async () => { try {
+  if (REFRESCANDO || !S.loaded || DEMO || ls.get('asist') || document.hidden || document.querySelector('.sheet')) return;
+  const ref = asistRef(); if (!ref) return; const c = await capLeer(ref); const D = c.data || {};
+  const hay = (D.items||[]).some(x=>x.estado==='pendiente' && !x.dup && !x.error) || (D.capCambios||[]).length || (D.deudaCambios||[]).length || (D.sobreCambios||[]).length;
+  if (hay) refrescarSilencioso();
+} catch(e) {} }, 30000);
 const intentaRespaldo = () => { if (S.loaded && !DEMO && !ls.get('asist')) respaldoDiario().catch(()=>{}); };
 setTimeout(intentaRespaldo, 20000); setInterval(intentaRespaldo, 30*60000);
 /* Comas automáticas en todas las cantidades (12,000,000) mientras escribes */
