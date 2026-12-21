@@ -265,18 +265,16 @@ RTM.D = () => {
   d.pays.forEach(p => { const i = d.payInfo.get(p.id); if (i.credit > 0) { const m = d.credit.get(p.clientId) || new Map(); RTM.add(m, p.currency||'MXN', i.credit); d.credit.set(p.clientId, m); } });
   // documentos requeridos por operación
   d.docsFor = (t2, id) => d.docs.filter(x => (x.links||[]).some(l => l.t===t2 && l.id===id) && !x.superseded);
-  d.reqStatus = deal => {
-    const p = RTM.get('projects', deal.projectId); const req = (p && p.requiredDocs) || RTM.defaultReq(); const out = [];
-    req.forEach(r => {
-      const targets = r.scope === 'cliente' ? (deal.buyers||[]).map(b => ['client', b.clientId]) : [['deal', deal.id]];
-      targets.forEach(([tt, tid]) => {
-        const found = d.docsFor(tt, tid).filter(x => x.category === r.key);
-        const st = found.some(x => ['aprobado','firmado'].includes(x.status)) ? 'ok' : found.length ? 'revision' : 'falta';
-        out.push({ req:r, target:tt, targetId:tid, st, docs:found });
-      });
-    });
-    return out;
-  };
+  // Los documentos se piden por CLIENTE: lo que ya subió sirve para todos sus departamentos.
+  const crCache = new Map();
+  d.clientReq = cid => { if (crCache.has(cid)) return crCache.get(cid);
+    const ds = (d.dealsByClient.get(cid)||[]).filter(x => x.stage !== 'cancelado'), seen = new Set(), req = [];
+    (ds.length ? ds : [{}]).forEach(x => { const p = x.projectId && RTM.get('projects', x.projectId); ((p && p.requiredDocs) || RTM.defaultReq()).forEach(r => { if (!seen.has(r.key)) { seen.add(r.key); req.push(r); } }); });
+    const mine = d.docsFor('client', cid).concat(...ds.map(x => d.docsFor('deal', x.id)));
+    const items = req.map(r => { const found = mine.filter(x => x.category === r.key && x.status !== 'vencido'); return { req:r, target:'client', targetId:cid, st: found.length ? 'ok' : 'falta', docs:found }; });
+    const out = { items, done: items.filter(i => i.st === 'ok').length, total: items.length, complete: items.every(i => i.st === 'ok') };
+    crCache.set(cid, out); return out; };
+  d.reqStatus = deal => (deal.buyers||[]).flatMap(b => d.clientReq(b.clientId).items);
   // comisiones
   d.comInfo = new Map();
   d.coms.forEach(c => { const rec = (c.receipts||[]).reduce((a,r)=>a+(r.cents||0),0); const st = c.cancelled ? 'cancelada' : rec >= c.cents && c.cents>0 ? 'cobrada' : rec>0 ? 'parcial' : c.accrued ? 'devengada' : 'estimada'; const bc = c.brokerCents || 0; d.comInfo.set(c.id, { rec, pend: c.cancelled ? 0 : Math.max(0, c.cents - rec), st, broker: bc, net: (c.cents||0) - bc, brokerPend: c.brokerPaid === true ? 0 : bc }); });
