@@ -33,7 +33,7 @@ const loginScreen = (msg = '', mode = 'login') => new Promise(resolve => {
       if (mode === 'signup') {
         const { data, error } = await sb.auth.signUp({ email: f.email.trim(), password: f.password, options: { data: { name: f.name || '' }, emailRedirectTo: location.origin + location.pathname } });
         if (error) throw error;
-        if (!data.session) return loginScreen('Cuenta creada. Revisa tu correo para confirmarla y después entra.', 'login').then(resolve);
+        if (!data.session) { const r = await sb.auth.signInWithPassword({ email: f.email.trim(), password: f.password }); if (r.data && r.data.session) { session = r.data.session; return resolve(session); } return loginScreen('Cuenta creada. Revisa tu correo para confirmarla y después entra.', 'login').then(resolve); }
         session = data.session; if (f.name) await sb.from('profiles').update({ name: f.name }).eq('user_id', session.user.id);
         return resolve(session);
       }
