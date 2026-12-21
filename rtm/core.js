@@ -127,7 +127,29 @@ RTM.list = c => RTM.all(c).filter(RTM.inSpace);
 const diff = (a={}, b={}) => { const ch=[]; new Set([...Object.keys(a),...Object.keys(b)]).forEach(k => { if(['updatedAt','updatedBy','_v'].includes(k)) return; if (JSON.stringify(a[k])!==JSON.stringify(b[k])) ch.push(k); }); return ch; };
 async function audit(col, id, action, summary, fields) {
   try { await S.db.doc('audit/'+uid('a')).set(clean({at:RTM.nowISO(), by:S.me, col, docId:id, action, summary:summary||'', fields:fields||[], space:S.space})); } catch(e) { /* el historial no bloquea la operación */ }
+  try { avisoCambio(col, action, summary); } catch(e) {}
 }
+/* Avisos al celular del dueño cuando otra persona hace cambios.
+   Se juntan los cambios y se manda UN aviso cuando deja de mover cosas (~40 s) o al salir de la app.
+   El canal de avisos vive en la configuración de la base de datos (no en el código). */
+const AV = { lines:[], t:null };
+const AV_COL = { clients:'cliente', documents:'documento', payments:'pago', deals:'operación', units:'unidad', projects:'proyecto', tasks:'tarea', clientSensitive:'datos fiscales', schedules:'calendario de pagos', commissions:'comisión', activity:'nota', verifications:'verificación de pago', settings:'ajustes' };
+const AV_ACT = { crear:'Agregó', editar:'Editó', borrar:'Borró', eliminar:'Borró' };
+function avisoCfg(){ const a = S.settings && S.settings.aviso; return a && a.topic && a.owner ? a : null; }
+function avisoCambio(col, action, summary){
+  const a = avisoCfg(); if (!a || !S.me || S.me === a.owner || S.space !== 'real') return;
+  AV.lines.push('• ' + (AV_ACT[action] || (action ? action[0].toUpperCase()+action.slice(1) : 'Cambió')) + ' ' + (AV_COL[col] || col) + (summary ? ': ' + summary : ''));
+  clearTimeout(AV.t); AV.t = setTimeout(avisoEnviar, 40000);
+}
+async function avisoEnviar(){
+  const a = avisoCfg(); if (!a || !AV.lines.length) return; const L = AV.lines.splice(0); clearTimeout(AV.t);
+  let nom = ''; try { const me = S.user && S.user.me ? await S.user.me() : null; nom = me && me.name ? String(me.name).split(/[\s@]/)[0] : ''; } catch(e) {}
+  const n = L.length, msg = L.slice(0,10).join('\n') + (n > 10 ? `\n… y ${n-10} más` : '');
+  try { await fetch('https://ntfy.sh', { method:'POST', keepalive:true, headers:{'Content-Type':'application/json'}, body: JSON.stringify({ topic:a.topic, title:`${nom||'Tu secretaria'} hizo ${n} cambio${n===1?'':'s'} en Road to Monopoly`, message:msg, click:location.origin+location.pathname, tags:['memo'] }) }); } catch(e) { AV.lines.unshift(...L); }
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden && AV.lines.length) avisoEnviar(); });
+addEventListener('pagehide', () => { if (AV.lines.length) avisoEnviar(); });
+RTM.avisoEnviar = avisoEnviar;
 RTM.audit = audit;
 // crea o reemplaza un documento completo
 RTM.save = async (col, id, data, summary) => {
