@@ -54,7 +54,7 @@
   U.requireOperate = () => { if (!U.canOperate()) throw new Error('Esta operación la autoriza un director'); };
   U.invName = (id) => (Store.get('investors', id) || {}).name || id;
   U.projName = (id) => (Store.get('projects', id) || {}).name || '—';
-  U.userName = (id) => (Store.get('users', id) || {}).name || id || '—';
+  U.userName = (id) => (id === 'excel' ? 'Importado del Excel' : (Store.get('users', id) || {}).name || id || '—');
   U.view = (name, def) => (U.views[name] = def);
   U.act = (name, fn) => (U.acts[name] = fn);
   U.log = (action, detail) => Store.log(st.userId, action, detail);
@@ -161,6 +161,7 @@
     Store.where('payments', (p) => p.status === 'en_revision').forEach((p) => a.push({ lvl: 'warn', area: 'operacion', text: `Comprobante por revisar · ${U.invName(p.investorId)}`, amt: p.amountC, go: 'aportaciones' }));
     Store.where('closings', (c) => c.status === 'Pendiente de autorización').forEach((c) => a.push({ lvl: 'warn', area: 'direccion', text: `Cierre por autorizar · ${U.projName(c.projectId)} · ${fper(c.period)}`, go: 'cierre' }));
     Store.where('banktx', (b) => b.status === 'Sin identificar').forEach((b) => a.push({ lvl: 'warn', area: 'operacion', text: `Depósito sin identificar · ${fdate(b.date)}`, amt: b.amountC, go: 'conciliacion' }));
+    K.openInstallments().filter((r) => r.toDefine).forEach((r) => a.push({ lvl: 'warn', area: 'capital', text: `Calendario por definir · ${r.investorName} · ${U.projName(r.projectId)}`, amt: r.balanceC, go: 'aportaciones' }));
     Store.where('holdings', (h) => h.status === 'reservada').forEach((h) => a.push({ lvl: 'warn', area: 'capital', text: `Apartado por confirmar · ${U.invName(h.investorId)} · ${h.units} pts ${U.projName(h.projectId)}`, go: 'proyectos' }));
     Store.where('crm', (c) => c.nextFollowUp && c.nextFollowUp <= today && !['Sin interés actualmente', 'Inversionista activo', 'Formalizado'].includes(c.status)).forEach((c) => a.push({ lvl: 'warn', area: 'capital', text: `Seguimiento a prospecto · ${c.name}`, go: 'crm' }));
     Store.where('prospects', (p) => p.status === 'Due diligence').forEach((p) => a.push({ lvl: 'warn', area: 'legal', text: `Due diligence en curso · ${p.name}`, go: 'adquisiciones' }));
@@ -288,6 +289,7 @@
     const roles = U.me().roles || ['direccion'];
     if (!roles.includes(st.role)) st.role = roles[0];
     $('#roleSel').innerHTML = roles.map((r) => `<option value="${r}" ${r === st.role ? 'selected' : ''}>${esc(ROLE_LABEL[r] || r)}</option>`).join('');
+    { const s = Store.get('settings', 'general'); $('#demoBar').style.display = s && s.demo === false ? 'none' : ''; }
     $('#meBtn').textContent = (U.me().name || 'U').split(' ').filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
     document.body.classList.toggle('hide', st.hide);
     $('#langBtn').textContent = st.lang.toUpperCase();

@@ -508,13 +508,19 @@
 
   /* ---------- 12. Socios: evitar duplicar ingresos intercompañía ---------- */
   MC.corporateSummary = function (entries, partners) {
-    // entries: {type, amountC, collectedC, projectId, intercompanyExpenseId?}
+    // entries: {type, amountC, collectedC, projectId, split?:[{name,pct}]} — split permite repartir un ingreso
+    // de un proyecto distinto al reparto general (p. ej. un fee pactado entre otros socios).
     const income = entries.filter((e) => e.amountC > 0), costs = entries.filter((e) => e.amountC < 0);
     const gross = sum(income, (e) => e.amountC), exp = -sum(costs, (e) => e.amountC);
     const collected = sum(income, (e) => e.collectedC || 0);
     const net = gross - exp;
-    const split = MC.allocateExact(Math.max(0, net), partners.map((p) => p.pct));
-    return { grossC: gross, expensesC: exp, netC: net, collectedC: collected, pendingC: gross - collected, byPartner: partners.map((p, i) => ({ ...p, shareC: split[i] })) };
+    const shares = new Map(partners.map((p) => [p.name, { ...p, shareC: 0 }]));
+    const general = entries.filter((e) => !e.split), special = entries.filter((e) => e.split);
+    const gNet = sum(general, (e) => e.amountC);
+    MC.allocateExact(Math.max(0, gNet), partners.map((p) => p.pct)).forEach((v, i) => (shares.get(partners[i].name).shareC += v));
+    special.forEach((e) => MC.allocateExact(Math.max(0, e.amountC), e.split.map((s) => s.pct)).forEach((v, i) => {
+      const nm = e.split[i].name; if (!shares.has(nm)) shares.set(nm, { name: nm, pct: null, shareC: 0, external: true }); shares.get(nm).shareC += v; }));
+    return { grossC: gross, expensesC: exp, netC: net, collectedC: collected, pendingC: gross - collected, byPartner: [...shares.values()] };
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = MC; else root.MC = MC;

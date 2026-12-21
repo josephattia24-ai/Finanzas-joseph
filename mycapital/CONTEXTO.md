@@ -70,3 +70,7 @@ Next.js + TypeScript + PostgreSQL (Supabase) con Row Level Security por titular/
 - Adquisiciones = pipeline de plazas (`mc_prospects`): Prospecto → En análisis → En negociación → Due diligence → Firmada → Comprada, o Bateada con motivo. Análisis con `MC.deal` (montos, renta actual vs potencial → vacancia, mantenimiento, otros ingresos, IVA a favor, entradas/salidas). "Crear proyecto" pasa una plaza firmada a Proyectos.
 - Vitant, JAC y Toscana cargadas como referencias históricas; sus estados (Firmada / Due diligence / En análisis) están por confirmar.
 - Carga de demostración en bloque y botón "Volver a cargar demostración" (Configuración, solo dirección).
+
+## v0.5 (21-dic-2026)
+- Primeros datos reales cargados desde Excel directamente en la base privada (no en este repositorio).
+- Nuevo: balance de la adquisición por proyecto, fee de un proyecto repartido entre socios específicos, cuotas "Por definir calendario" con alerta, término forzoso en contratos, categoría en CRM.
