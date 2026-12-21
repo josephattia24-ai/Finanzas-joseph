@@ -32,7 +32,7 @@ RTM.furn = x => { const f = (x && x.furniture) || {}; const pays = (f.payments||
   const total = f.want === 'si' ? (f.totalCents||0) : 0, paid = f.want === 'si' ? pays.reduce((a,p)=>a+(p.cents||0),0) : 0;
   return { want: f.want || '', total, paid, bal: Math.max(total - paid, 0), over: Math.max(paid - total, 0), pays, designer: f.designer || '', notes: f.notes || '', cur: (x && x.currency) || 'MXN' }; };
 RTM.furnPill = x => { const m = RTM.furn(x); if (m.want === 'no') return pill('No'); if (m.want !== 'si') return pill('Por definir','a');
-  if (!m.total) return pill('Sí · falta monto','a'); return m.bal ? pill('Sí · falta '+fmtM(m.bal,m.cur),'a') : pill('Sí · liquidado','g'); };
+  if (!m.total) return pill('Sí','a')+'<div class="sm" style="color:var(--amb)">Falta monto</div>'; return m.bal ? pill('Sí','a')+`<div class="sm mut num">Falta ${esc(fmtM(m.bal,m.cur))}</div>` : pill('Sí · liquidado','g'); };
 RTM.furnTable = (deals, pid) => { const D = RTM.D(); const act = deals.filter(x => x.stage !== 'cancelado').slice().sort((a,b)=>RTM.unitLabel(a.unitId).localeCompare(RTM.unitLabel(b.unitId),'es',{numeric:true}));
   const si = act.filter(x => RTM.furn(x).want === 'si'), sinDef = act.filter(x => !RTM.furn(x).want);
   const cur = (act[0]||{}).currency || 'MXN', tot = si.reduce((a,x)=>a+RTM.furn(x).total,0), pag = si.reduce((a,x)=>a+RTM.furn(x).paid,0);
