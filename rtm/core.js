@@ -71,7 +71,7 @@ RTM.K = {
   kind: {apartado:'Apartado', enganche:'Enganche', anticipo:'Anticipo', mensualidad:'Mensualidad', extraordinario:'Pago extraordinario', saldo:'Saldo', adicional:'Concepto adicional'},
   benef: {desarrollador:'Desarrollador', rtm:'RTM', notaria:'Notaría', otro:'Otro tercero'},
   method: {transferencia:'Transferencia', deposito:'Depósito', cheque:'Cheque', efectivo:'Efectivo', tarjeta:'Tarjeta', credito:'Disposición de crédito', otro:'Otro'},
-  docCat: {identificacion:'Identificación', fiscal:'Constancia / datos fiscales', domicilio:'Comprobante de domicilio', apartado:'Recibo / contrato de apartado', contrato:'Contrato de compraventa', convenio:'Convenio / adenda', comprobante_pago:'Comprobante de pago', credito:'Documentos de crédito', escritura:'Escrituración', acta_entrega:'Acta de entrega', foto:'Fotografía', render:'Render', plano:'Plano', material:'Material comercial', lista_precios:'Lista de precios', contrato_dev:'Contrato con desarrollador', otro:'Otro'},
+  docCat: {identificacion:'Identificación', nacimiento:'Acta de nacimiento', matrimonio:'Acta de matrimonio', fiscal:'Constancia / datos fiscales', domicilio:'Comprobante de domicilio', apartado:'Recibo / contrato de apartado', contrato:'Contrato de compraventa', convenio:'Convenio / adenda', comprobante_pago:'Comprobante de pago', credito:'Documentos de crédito', escritura:'Escrituración', acta_entrega:'Acta de entrega', foto:'Fotografía', render:'Render', plano:'Plano', material:'Material comercial', lista_precios:'Lista de precios', contrato_dev:'Contrato con desarrollador', otro:'Otro'},
   docStatus: {borrador:'Borrador', revision:'Pendiente de revisión', aprobado:'Aprobado', firmado:'Firmado', vencido:'Vencido / reemplazar'},
   comModel: {fija:'Comisión fija', porcentaje:'Comisión porcentual', margen:'Margen comercial', otro:'Otro acuerdo documentado'},
   projStage: {preventa:'Preventa', construccion:'En construcción', terminado:'Terminado', entregado:'Entregado'},
@@ -84,6 +84,8 @@ RTM.defaultReq = () => ([
   {key:'identificacion', label:'Identificación oficial', scope:'cliente'},
   {key:'domicilio', label:'Comprobante de domicilio', scope:'cliente'},
   {key:'fiscal', label:'Constancia de situación fiscal', scope:'cliente'},
+  {key:'nacimiento', label:'Acta de nacimiento', scope:'cliente'},
+  {key:'matrimonio', label:'Acta de matrimonio (si está casado)', scope:'cliente', optional:true},
   {key:'apartado', label:'Recibo / contrato de apartado', scope:'operacion'},
   {key:'contrato', label:'Contrato de compraventa firmado', scope:'operacion'},
 ]);
@@ -270,9 +272,11 @@ RTM.D = () => {
   d.clientReq = cid => { if (crCache.has(cid)) return crCache.get(cid);
     const ds = (d.dealsByClient.get(cid)||[]).filter(x => x.stage !== 'cancelado'), seen = new Set(), req = [];
     (ds.length ? ds : [{}]).forEach(x => { const p = x.projectId && RTM.get('projects', x.projectId); ((p && p.requiredDocs) || RTM.defaultReq()).forEach(r => { if (!seen.has(r.key)) { seen.add(r.key); req.push(r); } }); });
+    RTM.defaultReq().forEach(r => { if (!seen.has(r.key)) { seen.add(r.key); req.push(r); } });
     const mine = d.docsFor('client', cid).concat(...ds.map(x => d.docsFor('deal', x.id)));
     const items = req.map(r => { const found = mine.filter(x => x.category === r.key && x.status !== 'vencido'); return { req:r, target:'client', targetId:cid, st: found.length ? 'ok' : 'falta', docs:found }; });
-    const out = { items, done: items.filter(i => i.st === 'ok').length, total: items.length, complete: items.every(i => i.st === 'ok') };
+    const reqd = items.filter(i => !i.req.optional);
+    const out = { items, done: reqd.filter(i => i.st === 'ok').length, total: reqd.length, complete: reqd.every(i => i.st === 'ok') };
     crCache.set(cid, out); return out; };
   d.reqStatus = deal => (deal.buyers||[]).flatMap(b => d.clientReq(b.clientId).items);
   // comisiones

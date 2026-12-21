@@ -32,7 +32,7 @@ RTM.expPill = cid => { const D = RTM.D(); if (!(D.dealsByClient.get(cid)||[]).so
 RTM.reqCard = (cid, named) => { const r = RTM.D().clientReq(cid);
   return `<div class="card" style="margin-bottom:14px"><div class="row"><h3 style="flex:1">${named?`<a href="#cliente-${esc(cid)}">${esc(RTM.clientName(cid))}</a> · `:''}Expediente</h3>${r.complete?pill('✓ Completo','g'):pill(`${r.done} de ${r.total}`,'a')}</div>
     ${r.complete?'<div class="okb" style="margin-top:10px">✓ Ya entregó todos los documentos. Sirven para todos sus departamentos.</div>':''}
-    <div class="list" style="margin-top:8px">${r.items.map(i => `<div><span style="flex:1">${i.st==='ok'?'<b style="color:var(--g)">✓</b>':'<span class="r">✗</span>'} ${esc(i.req.label)}${i.docs[0]?` <span class="sm mut">· <a href="${esc(i.docs[0].url)}" target="_blank" rel="noopener">${esc(i.docs[0].name||'ver')}</a></span>`:''}</span>${i.st==='ok'?pill('Entregado','g'):pill('Falta','r')+(RTM.can('doc')?' '+btn('Subir','upload',{t:'client',id:cid,cat:i.req.key},'sm'):'')}</div>`).join('')}</div></div>`; };
+    <div class="list" style="margin-top:8px">${r.items.map(i => `<div><span style="flex:1">${i.st==='ok'?'<b style="color:var(--g)">✓</b>':i.req.optional?'<span class="mut">○</span>':'<span class="r">✗</span>'} ${esc(i.req.label)}${i.docs[0]?` <span class="sm mut">· <a href="${esc(i.docs[0].url)}" target="_blank" rel="noopener">${esc(i.docs[0].name||'ver')}</a></span>`:''}</span>${i.st==='ok'?pill('Entregado','g'):(i.req.optional?pill('Opcional'):pill('Falta','r'))+(RTM.can('doc')?' '+btn('Subir','upload',{t:'client',id:cid,cat:i.req.key},'sm'):'')}</div>`).join('')}</div></div>`; };
 /* ---------- Muebles (servicio de amueblado con diseñadoras) ---------- */
 RTM.furn = x => { const f = (x && x.furniture) || {}; const pays = (f.payments||[]).slice().sort((a,b)=>(a.date||'')<(b.date||'')?-1:1);
   const total = f.want === 'si' ? (f.totalCents||0) : 0, paid = f.want === 'si' ? pays.reduce((a,p)=>a+(p.cents||0),0) : 0;
@@ -115,7 +115,7 @@ RTM.kpis = () => {
   const coms = D.coms.filter(c => !c.cancelled);
   k.comisiones = { items:coms.filter(c=>D.comInfo.get(c.id).pend>0), tot:T(coms, c => D.comInfo.get(c.id).pend), cob:T(coms, c => D.comInfo.get(c.id).rec) };
   const inc = [], seenC = new Set();
-  D.deals.filter(x => ['apartado','vendido'].includes(x.stage)).forEach(x => (x.buyers||[]).forEach(b => { if (seenC.has(b.clientId)) return; seenC.add(b.clientId); const r = D.clientReq(b.clientId); if (!r.complete) inc.push({client:b.clientId, miss:r.items.filter(s => s.st !== 'ok')}); }));
+  D.deals.filter(x => ['apartado','vendido'].includes(x.stage)).forEach(x => (x.buyers||[]).forEach(b => { if (seenC.has(b.clientId)) return; seenC.add(b.clientId); const r = D.clientReq(b.clientId); if (!r.complete) inc.push({client:b.clientId, miss:r.items.filter(s => s.st !== 'ok' && !s.req.optional)}); }));
   k.docs = { items:inc };
   const h = RTM.addDays(t, 60), esc2 = [];
   D.deals.filter(x => x.stage!=='cancelado').forEach(x => { const c = x.closing||{}; [['Firma de escritura', c.deed], ['Entrega física', c.delivery]].forEach(([l,e]) => { if (e && e.planned && !e.actual && e.planned <= h) esc2.push({deal:x, label:l, date:e.planned}); }); });
@@ -266,7 +266,7 @@ V.cliente = id => {
   const obls = (D.oByClient.get(id)||[]).filter(o=>!o.cancelled).sort((a,b)=>(a.due||'9')<(b.due||'9')?-1:1);
   if (T.cur === 'res') {
     const up = obls.filter(o => D.oInfo.get(o.id).bal > 0).slice(0,5);
-    const miss = D.clientReq(id).items.filter(s => s.st !== 'ok');
+    const miss = D.clientReq(id).items.filter(s => s.st !== 'ok' && !s.req.optional);
     body = `<h2 style="margin-bottom:12px">Qué compró</h2>${ds.length ? `<div class="grid">${ds.map(x => { const di = D.dealInfo.get(x.id), sh = (x.buyers||[]).find(b=>b.clientId===id);
       return `<a class="card kpi" style="text-decoration:none;color:inherit" href="#operacion-${esc(x.id)}"><div class="row"><b style="flex:1">${esc(RTM.unitLabel(x.unitId))}</b>${stPill.deal(x.stage)}</div><div class="sm mut">${esc(RTM.projName(x.projectId))}${(x.buyers||[]).length>1?` · participación ${RTM.fmtPct(sh&&sh.pct*100)}`:''}</div>
         <div class="kv" style="margin-top:10px;font-size:13px"><dt>Precio</dt><dd class="num">${esc(fmtM(x.priceCents,x.currency))}</dd><dt>Pagado verificado</dt><dd>${fmtTL(di.paid,'$0.00')}</dd><dt>Falta</dt><dd><b>${fmtTL(di.bal,'$0.00')}</b></dd>${sumCur(di.late)?`<dt>Vencido</dt><dd class="r">${fmtTL(di.late)}</dd>`:''}</div></a>`; }).join('')}</div>` : `<div class="mut">Aún no tiene operaciones. ${RTM.can('all')?btn('Nueva operación','newDeal',{client:id},'sm'):''}</div>`}
@@ -358,7 +358,7 @@ RTM.pendingBox = x => { const D = RTM.D(), L = [];
   const nod = (D.oByDeal.get(x.id)||[]).filter(o => !o.cancelled && !o.due && o.kind !== 'saldo' && D.oInfo.get(o.id).bal > 0).length;
   if (nod) L.push(`${nod} pago(s) del calendario sin fecha ${RTM.can('all')?btn('Capturar fechas','editDates',{id:x.id},'sm'):''}`);
   const pc = D.pays.filter(p => (p.dealId === x.id) && p.dateTbc).length; if (pc) L.push(`${pc} pago(s) con fecha / receptor por confirmar (edítalos en la pestaña Pagos)`);
-  const rs = D.reqStatus(x).filter(s => s.st === 'falta').length; if (rs) L.push(`${rs} documento(s) requerido(s) sin subir`);
+  const rs = D.reqStatus(x).filter(s => s.st === 'falta' && !s.req.optional).length; if (rs) L.push(`${rs} documento(s) requerido(s) sin subir`);
   if (!x.date) L.push('Fecha de la operación por capturar');
   if (S.role==='admin') { const cm = D.coms.filter(c => c.dealId === x.id); if (!cm.length) L.push('Comisión RTM sin registrar'); if (cm.some(c => c.brokerCents && c.brokerPaid == null)) L.push('Confirmar si ya se pagó la comisión al vendedor'); }
   return L.length ? `<div class="warn" style="margin-bottom:16px"><b>Por completar:</b><ul style="margin:6px 0 0;padding-left:18px">${L.map(l=>`<li style="margin:3px 0">${l}</li>`).join('')}</ul></div>` : ''; };

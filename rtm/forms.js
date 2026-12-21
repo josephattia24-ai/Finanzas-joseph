@@ -41,8 +41,8 @@ A.editProject = ({id}) => { if (!need('all')) return; const p = (id && RTM.get('
   });
 };
 A.editReq = ({project}) => { const p = RTM.get('projects', project); const req = p.requiredDocs || RTM.defaultReq();
-  const f = form('Documentos requeridos', `<p class="mut sm">Uno por línea: <b>categoría; nombre</b>. Se piden una vez por cliente y sirven para todos sus departamentos. Categorías: ${Object.keys(K.docCat).map(esc).join(', ')}.</p>${TA('Lista','req',req.map(r=>[r.key,r.label,r.scope].join('; ')).join('\n'))}`);
-  onSubmit(f, async v => { const list = v.req.split('\n').map(l=>l.split(';').map(s=>s.trim())).filter(a=>a[0]).map(([key,label,scope]) => { if (!K.docCat[key]) throw new Error('Categoría desconocida: '+key); return {key, label:label||K.docCat[key], scope: scope==='operacion'?'operacion':'cliente'}; });
+  const f = form('Documentos requeridos', `<p class="mut sm">Uno por línea: <b>categoría; nombre</b> (agrega <b>; opcional</b> si no es obligatorio). Se piden una vez por cliente y sirven para todos sus departamentos. Categorías: ${Object.keys(K.docCat).map(esc).join(', ')}.</p>${TA('Lista','req',req.map(r=>[r.key,r.label].concat(r.optional?['opcional']:[]).join('; ')).join('\n'))}`);
+  onSubmit(f, async v => { const list = v.req.split('\n').map(l=>l.split(';').map(s=>s.trim())).filter(a=>a[0]).map(([key,label,scope]) => { if (!K.docCat[key]) throw new Error('Categoría desconocida: '+key); return {key, label:label||K.docCat[key], scope:'cliente', ...(/opcional/i.test(scope||'')?{optional:true}:{})}; });
     await RTM.patch('projects', project, {requiredDocs:list}, 'Documentos requeridos'); done('Lista actualizada'); }); };
 A.editBlock = ({project, block}) => { const p = RTM.get('projects', project), b = (p.blocks||[]).find(x=>x.id===block) || {}; const us = RTM.D().units.filter(u=>u.projectId===project);
   const f = form(block?'Editar paquete':'Nuevo paquete negociado', `<div class="f">${F('Nombre *','name',b.name,'text','required')}${F('Descuento / condición de precio','discount',b.discount,'text','placeholder="Ej. 8% sobre lista"')}${M('Precio preferencial por unidad','pref',b.prefCents)}${Sel('Moneda','currency',{MXN:'MXN',USD:'USD'},b.currency||'MXN')}${F('Fecha límite','deadline',b.deadline,'date')}${TA('Condiciones particulares','conditions',b.conditions)}</div>
@@ -443,7 +443,7 @@ A.newAct = ({t, id}) => { const f = form('Registrar seguimiento', `<div class="f
 const waTemplates = (c, x) => { const D = RTM.D(), first = (c.name||'').split(' ')[0];
   const obls = (D.oByClient.get(c.id)||[]).filter(o => !o.cancelled && D.oInfo.get(o.id).bal > 0 && (!x || o.dealId === x.id)).sort((a,b)=>(a.due||'9')<(b.due||'9')?-1:1);
   const next = obls[0], late = obls.filter(o => D.oInfo.get(o.id).st === 'vencida');
-  const miss = D.clientReq(c.id).items.filter(s => s.st === 'falta').map(s => s.req.label);
+  const miss = D.clientReq(c.id).items.filter(s => s.st === 'falta' && !s.req.optional).map(s => s.req.label);
   const unit = next ? RTM.unitLabel(next.unitId) : x ? RTM.unitLabel(x.unitId) : '';
   return {
     proximo: ['Recordatorio de próximo pago', next ? `Hola ${first}, te saluda Joseph de Road to Monopoly. Te recuerdo que el ${fmtD(next.due)} vence tu pago de ${next.concept} del departamento ${unit} por ${fmtM(D.oInfo.get(next.id).bal, next.currency)}. Cuando lo realices, ¿me compartes el comprobante por aquí? Gracias.` : `Hola ${first}, te saluda Joseph de Road to Monopoly. `],
