@@ -290,6 +290,20 @@ A.editClosing = ({id}) => { if (!need('all')) return; const x = RTM.get('deals',
     done('Seguimiento actualizado'); }); };
 A.toggleIssue = async ({id, n}) => { const x = RTM.get('deals', id), c = x.closing || {}; const issues = (c.issues||[]).map((s,i)=> i===+n ? {...s, done:!s.done} : s); await RTM.patch('deals', id, {closing:{...c, issues}}, 'Incidencia'); };
 /* ======================= MUEBLES ======================= */
+/* Detalle de cobro de muebles: quién pagó, cuánto y cuánto le falta */
+A.furnDetail = ({pid, f}) => { const D = RTM.D();
+  const deals = D.deals.filter(x => x.projectId === pid && x.stage !== 'cancelado' && RTM.inEtapa('pe'+pid, x.unitId) && RTM.furn(x).want === 'si');
+  let L = deals.map(x => ({ x, m:RTM.furn(x), cli:(x.buyers||[]).map(b=>RTM.clientName(b.clientId)).join(', ') || '—', u:RTM.unitLabel(x.unitId) }));
+  if (f === 'cobrado') L = L.filter(o => o.m.paid > 0); if (f === 'falta') L = L.filter(o => o.m.bal > 0);
+  L.sort((a,b) => f === 'falta' ? b.m.bal - a.m.bal : (b.m.paid - a.m.paid) || a.u.localeCompare(b.u,'es',{numeric:true}));
+  const cur = (deals[0]||{}).currency || 'MXN'; const sP = L.reduce((a,o)=>a+o.m.paid,0), sF = L.reduce((a,o)=>a+o.m.bal,0), sT = L.reduce((a,o)=>a+o.m.total,0);
+  const tit = { cobrado:'Muebles · quién ya pagó', falta:'Muebles · quién debe', todos:'Muebles · todos los deptos' }[f] || 'Muebles';
+  const sub = `${L.length} depto${L.length===1?'':'s'} · Pagado ${esc(fmtM(sP,cur))} · Falta ${esc(fmtM(sF,cur))}`;
+  const rows = L.map(o => `<tr class="lk" data-act="furnGo" data-id="${esc(o.x.id)}" style="cursor:pointer"><td><b>${esc(o.cli)}</b><div class="sm mut">Depto ${esc(o.u)}</div></td><td class="n num">${esc(fmtM(o.m.total,cur))}</td><td class="n num" style="color:var(--gr,#2E6B47)"><b>${esc(fmtM(o.m.paid,cur))}</b></td><td class="n num">${o.m.bal?`<b>${esc(fmtM(o.m.bal,cur))}</b>`:pill('Liquidado','g')}</td></tr>`);
+  const tot = L.length ? `<tr><td><b>Total</b></td><td class="n num"><b>${esc(fmtM(sT,cur))}</b></td><td class="n num"><b>${esc(fmtM(sP,cur))}</b></td><td class="n num"><b>${esc(fmtM(sF,cur))}</b></td></tr>` : '';
+  RTM.modal(RTM.mhead(tit, sub) + `<div class="mb">${L.length ? table([['Cliente / depto'],['Total','n'],['Pagado','n'],['Falta','n']], rows.concat(tot?[tot]:[]), {stack:false}) : RTM.empty(f==='cobrado'?'Nadie ha pagado muebles todavía':'No hay deptos aquí')}<p class="sm mut" style="margin-top:10px">Toca un cliente para ver sus pagos de muebles o registrar uno nuevo.</p></div>`, {wide:true});
+};
+A.furnGo = ({id}) => { RTM.tabState['d'+id] = 'mue'; RTM.closeModal(); RTM.go('operacion-'+id); };
 A.editFurn = ({id}) => { if (!need('all')) return; const x = RTM.get('deals', id), f = x.furniture || {};
   const fm = form('Muebles', `<div class="f">${Sel('¿Quiere muebles?','want',{'':'Por definir', si:'Sí', no:'No'}, f.want||'')}${M('Total de muebles','total',f.totalCents)}
     ${F('Diseñadoras (empresa)','designer',f.designer||'')}${TA('Notas','notes',f.notes||'')}</div><p class="mut sm">Los muebles se cobran aparte del precio del depto. Los pagos se registran en la pestaña Muebles de la operación.</p>`, RTM.dealLabel(x));
