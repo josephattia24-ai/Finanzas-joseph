@@ -289,6 +289,22 @@ A.editClosing = ({id}) => { if (!need('all')) return; const x = RTM.get('deals',
     await RTM.patch('deals', id, {closing:{...c, notary:v.notary, notaryContact:v.notaryContact, fund:v.fund, creditBank:v.creditBank, creditStatus:v.creditStatus, deed:{planned:date(v.deedP,'Fecha'), actual:date(v.deedA,'Fecha')}, delivery:{planned:date(v.delP,'Fecha'), actual:date(v.delA,'Fecha')}, issues}}, 'Escrituración y entrega');
     done('Seguimiento actualizado'); }); };
 A.toggleIssue = async ({id, n}) => { const x = RTM.get('deals', id), c = x.closing || {}; const issues = (c.issues||[]).map((s,i)=> i===+n ? {...s, done:!s.done} : s); await RTM.patch('deals', id, {closing:{...c, issues}}, 'Incidencia'); };
+/* ======================= MUEBLES ======================= */
+A.editFurn = ({id}) => { if (!need('all')) return; const x = RTM.get('deals', id), f = x.furniture || {};
+  const fm = form('Muebles', `<div class="f">${Sel('¿Quiere muebles?','want',{'':'Por definir', si:'Sí', no:'No'}, f.want||'')}${M('Total de muebles','total',f.totalCents)}
+    ${F('Diseñadoras (empresa)','designer',f.designer||'')}${TA('Notas','notes',f.notes||'')}</div><p class="mut sm">Los muebles se cobran aparte del precio del depto. Los pagos se registran en la pestaña Muebles de la operación.</p>`, RTM.dealLabel(x));
+  onSubmit(fm, async v => { const total = money(v.total, 'Total de muebles');
+    await RTM.patch('deals', id, {furniture:{...f, want:v.want, totalCents: total ?? f.totalCents ?? null, designer:v.designer.trim(), notes:v.notes, payments:f.payments||[]}}, 'Muebles');
+    done('Muebles guardados'); }); };
+A.furnPay = ({id}) => { if (!need('all')) return; const x = RTM.get('deals', id), f = x.furniture || {}, m = RTM.furn(x);
+  const fm = form('Pago de muebles', `<div class="f">${F('Fecha *','date',RTM.today(),'date','required')}${M('Importe *','amount',m.bal||null,'required')}${Sel('Método','method',K.method,'transferencia')}${F('Referencia','reference','')}${TA('Notas','notes','')}</div>`, `${RTM.dealLabel(x)} · falta ${fmtM(m.bal, m.cur)}`);
+  onSubmit(fm, async v => { const cents = money(v.amount, 'Importe', true); if (cents <= 0) throw new Error('Importe: debe ser mayor a cero');
+    const pay = {id:RTM.uid('fp'), date:date(v.date,'Fecha',true), cents, method:v.method, reference:v.reference.trim(), notes:v.notes, at:RTM.nowISO(), by:S.me};
+    await RTM.patch('deals', id, {furniture:{...f, want:f.want||'si', payments:(f.payments||[]).concat([pay])}}, `Pago de muebles ${fmtM(cents, m.cur)}`);
+    done('Pago de muebles registrado'); }); };
+A.delFurnPay = ({id, pid}) => { if (!need('all')) return; const x = RTM.get('deals', id), f = x.furniture || {}, p = (f.payments||[]).find(q => q.id === pid); if (!p) return;
+  const fm = form('Quitar pago de muebles', `<p>¿Quitar el pago de <b>${esc(fmtM(p.cents, x.currency))}</b> del ${esc(fmtD(p.date))}? Queda registrado en el historial.</p>`, RTM.dealLabel(x), 'Sí, quitar');
+  onSubmit(fm, async () => { await RTM.patch('deals', id, {furniture:{...f, payments:(f.payments||[]).filter(q => q.id !== pid)}}, `Pago de muebles quitado ${fmtM(p.cents, x.currency)}`); done('Pago quitado'); }); };
 A.toggleCancelled = ({id}) => { RTM.tabState['dx'+id] = !RTM.tabState['dx'+id]; RTM.render(); };
 
 /* ======================= PAGOS ======================= */

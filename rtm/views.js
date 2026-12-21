@@ -27,6 +27,20 @@ const ro = () => S.role === 'consulta';
 const btn = (label, act, data={}, cls='') => `<button type="button" class="btn ${cls}" data-act="${act}" ${Object.entries(data).map(([k,v])=>`data-${k}="${esc(v)}"`).join(' ')}>${label}</button>`;
 RTM.btn = btn;
 const sumCur = m => [...m.values()].reduce((a,b)=>a+b,0);
+/* ---------- Muebles (servicio de amueblado con diseñadoras) ---------- */
+RTM.furn = x => { const f = (x && x.furniture) || {}; const pays = (f.payments||[]).slice().sort((a,b)=>(a.date||'')<(b.date||'')?-1:1);
+  const total = f.want === 'si' ? (f.totalCents||0) : 0, paid = f.want === 'si' ? pays.reduce((a,p)=>a+(p.cents||0),0) : 0;
+  return { want: f.want || '', total, paid, bal: Math.max(total - paid, 0), over: Math.max(paid - total, 0), pays, designer: f.designer || '', notes: f.notes || '', cur: (x && x.currency) || 'MXN' }; };
+RTM.furnPill = x => { const m = RTM.furn(x); if (m.want === 'no') return pill('No'); if (m.want !== 'si') return pill('Por definir','a');
+  if (!m.total) return pill('Sí · falta monto','a'); return m.bal ? pill('Sí · falta '+fmtM(m.bal,m.cur),'a') : pill('Sí · liquidado','g'); };
+RTM.furnTable = (deals, pid) => { const D = RTM.D(); const act = deals.filter(x => x.stage !== 'cancelado').slice().sort((a,b)=>RTM.unitLabel(a.unitId).localeCompare(RTM.unitLabel(b.unitId),'es',{numeric:true}));
+  const si = act.filter(x => RTM.furn(x).want === 'si'), sinDef = act.filter(x => !RTM.furn(x).want);
+  const cur = (act[0]||{}).currency || 'MXN', tot = si.reduce((a,x)=>a+RTM.furn(x).total,0), pag = si.reduce((a,x)=>a+RTM.furn(x).paid,0);
+  const head = `<div class="hero" style="margin-bottom:14px"><div class="big3"><div><div class="l">Deptos con muebles</div><div class="v">${si.length} de ${act.length}</div>${sinDef.length?`<div class="sm" style="color:var(--amb)">${sinDef.length} por definir</div>`:''}</div><div><div class="l">Total muebles</div><div class="v">${esc(fmtM(tot,cur))}</div></div><div><div class="l">Cobrado</div><div class="v gr">${esc(fmtM(pag,cur))}</div></div></div>
+    <div><div class="l sm mut">Falta por cobrar</div><div class="v" style="font:500 26px/1.2 Fraunces,serif">${esc(fmtM(Math.max(tot-pag,0),cur))}</div><div class="sm mut" style="margin-top:8px">Servicio de amueblado con las diseñadoras. Toca un depto para ver sus pagos de muebles.</div></div></div>`;
+  const rows = act.map(x => { const m = RTM.furn(x);
+    return `<tr class="lk" data-go="operacion-${esc(x.id)}" data-tab="mue"><td><b>${esc(RTM.unitLabel(x.unitId))}</b>${RTM.etapaPill(x.unitId)}</td><td>${esc((x.buyers||[]).map(b=>RTM.clientName(b.clientId)).join(', '))}</td><td>${m.want==='si'?pill('Sí','g'):m.want==='no'?pill('No'):pill('Por definir','a')}</td><td class="n num">${m.want==='si'?esc(fmtM(m.total,m.cur)):'—'}</td><td class="n num">${m.want==='si'?esc(fmtM(m.paid,m.cur)):'—'}</td><td class="n num">${m.want==='si'?`<b>${esc(fmtM(m.bal,m.cur))}</b>`:'—'}</td><td class="sm">${esc(m.designer)||'<span class="mut">—</span>'}</td><td>${RTM.can('all')?btn('Editar','editFurn',{id:x.id},'sm'):''}</td></tr>`; });
+  return head + table([['Unidad'],['Cliente'],['¿Muebles?'],['Total','n'],['Pagado','n'],['Falta','n'],['Diseñadoras'],['']], rows, {empty:empty('Sin operaciones', 'Cuando haya operaciones en este proyecto aparecen aquí para marcar si llevan muebles.')}); };
 
 /* ======================= INICIO ======================= */
 const impBox = () => { if (S.role !== 'admin') return ''; const p = RTM.all('imports').filter(i => i.status === 'pendiente');
@@ -147,7 +161,7 @@ V.proyectos = () => {
 V.proyecto = id => {
   const p = RTM.get('projects', id); if (!p || !RTM.inSpace(p)) return empty('Proyecto no encontrado');
   const D = RTM.D(), us = D.units.filter(u => u.projectId === id), deals = D.deals.filter(x => x.projectId === id);
-  const T = tabs('p'+id, [['res','Ficha'],['uni',`Unidades (${us.length})`],['ops',`Operaciones (${deals.length})`]].concat(S.role==='admin'?[['com','Comisiones']]:[]).concat([['esq','Esquemas de pago'],['paq','Paquetes'],['doc','Documentos y materiales'],['seg','Notas y tareas']]));
+  const T = tabs('p'+id, [['res','Ficha'],['uni',`Unidades (${us.length})`],['ops',`Operaciones (${deals.length})`],['mue','Muebles']].concat(S.role==='admin'?[['com','Comisiones']]:[]).concat([['esq','Esquemas de pago'],['paq','Paquetes'],['doc','Documentos y materiales'],['seg','Notas y tareas']]));
   let body = '';
   if (T.cur === 'res') body = `<div class="g2"><div class="card">${kv([['Nombre', esc(p.name)],['Clave', esc(p.code)],['Desarrollador', esc(p.developer)],['Dirección', esc(p.address)],['Ubicación', p.mapsUrl && /^https:\/\//.test(p.mapsUrl) ? `<a href="${esc(p.mapsUrl)}" target="_blank" rel="noopener">Abrir mapa</a>` : '—'],['Etapa', esc(K.projStage[p.stage]||'—')],['Entrega estimada', fmtD(p.deliveryPlanned)],['Entrega real', fmtD(p.deliveryActual)],['Descripción', esc(p.description)]])}</div>
     <div class="card"><h3>Contactos responsables</h3>${(p.contacts||[]).length ? `<div class="list">${p.contacts.map(c => `<div><div style="flex:1"><b>${esc(c.name)}</b><div class="sm mut">${esc(c.role||'')} ${c.phone?'· '+esc(c.phone):''} ${c.email?'· '+esc(c.email):''}</div></div>${c.phone && RTM.waLink(c.phone,'')?`<a class="btn sm wa" target="_blank" rel="noopener" href="${esc(RTM.waLink(c.phone,''))}">WhatsApp</a>`:''}</div>`).join('')}</div>` : '<div class="mut">Sin contactos.</div>'}
@@ -155,6 +169,7 @@ V.proyecto = id => {
       <h3 style="margin-top:16px">Comisión acordada con el desarrollador</h3><div style="white-space:pre-wrap">${esc(p.commissionTerms)||'<span class="mut">Por capturar.</span>'}</div></div></div>${RTM.etapaSummary(id)}`;
   if (T.cur === 'uni') body = `<div class="row" style="margin-bottom:12px"><span class="sp"></span>${RTM.can('all')?btn('＋ Unidad','newUnit',{project:id})+' '+btn('Alta masiva','bulkUnits',{project:id}):''}</div>${RTM.etapaChips('pe'+id, id)}${RTM.unitTable(us.filter(u=>RTM.inEtapa('pe'+id, u.id)), {project:true})}`;
   if (T.cur === 'ops') body = RTM.etapaChips('pe'+id, id) + RTM.dealTable(deals.filter(x=>RTM.inEtapa('pe'+id, x.unitId)));
+  if (T.cur === 'mue') body = RTM.etapaChips('pe'+id, id) + RTM.furnTable(deals.filter(x=>RTM.inEtapa('pe'+id, x.unitId)), id);
   if (T.cur === 'com' && S.role === 'admin') { const cs = RTM.D().coms.filter(c => c.projectId === id || deals.some(x => x.id === c.dealId)).filter(c => { const x = RTM.get('deals', c.dealId); return !x || RTM.inEtapa('pe'+id, x.unitId); }); body = RTM.etapaSummary(id) + RTM.etapaChips('pe'+id, id) + RTM.comTable(cs); }
   if (T.cur === 'esq') body = `<div class="mut" style="margin-bottom:12px">Plantillas de financiamiento del proyecto. Al crear una operación se copia la plantilla y se puede ajustar sin afectar al proyecto.</div>${RTM.can('all')?btn('＋ Esquema','editScheme',{project:id},'pri'):''}<div class="grid" style="margin-top:12px">${(p.schemes||[]).map(s => `<div class="card"><div class="row"><h3 style="flex:1">${esc(s.name)}</h3>${RTM.can('all')?btn('Editar','editScheme',{project:id,scheme:s.id},'sm'):''}</div><div class="sm mut" style="margin-top:6px">${esc(RTM.schemeSummary(s.cfg))}</div></div>`).join('') || '<div class="mut">Sin esquemas.</div>'}</div>`;
   if (T.cur === 'paq') body = `<div class="mut" style="margin-bottom:12px">Bloques de unidades negociadas con condiciones especiales con el desarrollador.</div>${RTM.can('all')?btn('＋ Paquete','editBlock',{project:id},'pri'):''}<div class="grid" style="margin-top:12px">${(p.blocks||[]).map(b => `<div class="card"><div class="row"><h3 style="flex:1">${esc(b.name)}</h3>${RTM.can('all')?btn('Editar','editBlock',{project:id,block:b.id},'sm'):''}</div>${kv([['Unidades', String((b.unitIds||[]).length)],['Descuento', esc(b.discount)],['Precio preferencial', b.prefCents?esc(fmtM(b.prefCents,b.currency)):'—'],['Fecha límite', fmtD(b.deadline)],['Condiciones', esc(b.conditions)]])}<div class="sm mut" style="margin-top:8px">${(b.unitIds||[]).map(u=>esc(RTM.unitLabel(u))).join(', ')}</div></div>`).join('') || '<div class="mut">Sin paquetes.</div>'}</div>`;
@@ -182,7 +197,7 @@ RTM.colTable = (key, all, items, cells, opt={}) => {
   return (items.length ? RTM.colPicker(key, all.filter(c=>c[0]!==first)) : '') + table(cols.map(c => [c[1], c[2]||'', c[0]]), rows, {colkey:key, empty:opt.empty}); };
 RTM.unitTable = (us, opt={}) => {
   const D = RTM.D(), key = opt.project ? 'uniP' : 'uni';
-  const all = [['unidad','Unidad'],['proyecto','Proyecto'],['cliente','Cliente'],['m2','m² total','n'],['precio','Precio','n'],['comercial','Comercial'],['cobranza','Cobranza'],['entrega','Entrega'],['vendedor','Vendedor']].filter(c => !(opt.project && c[0]==='proyecto'));
+  const all = [['unidad','Unidad'],['proyecto','Proyecto'],['cliente','Cliente'],['m2','m² total','n'],['precio','Precio','n'],['comercial','Comercial'],['cobranza','Cobranza'],['entrega','Entrega'],['vendedor','Vendedor'],['muebles','Muebles']].filter(c => !(opt.project && c[0]==='proyecto'));
   const hid = RTM.hiddenCols(key), cols = RTM.colOrder(key, all).filter(c => c[0]==='unidad' || !hid.includes(c[0]));
   const rows = us.slice().sort((a,b)=>a.code.localeCompare(b.code,'es',{numeric:true})).map(u => { const i = D.unitInfo.get(u.id), x = i.deal;
     const cell = {
@@ -194,7 +209,8 @@ RTM.unitTable = (us, opt={}) => {
       comercial: `<td>${stPill.com(i.com)}${i.holdExpired?' '+pill('Apartado vencido','r'):''}</td>`,
       cobranza: `<td>${stPill.cob(i.cob)}</td>`,
       entrega: `<td>${stPill.ent(i.ent)}</td>`,
-      vendedor: `<td>${x ? esc(x.salesperson || '—') : '—'}</td>` };
+      vendedor: `<td>${x ? esc(x.salesperson || '—') : '—'}</td>`,
+      muebles: `<td>${x ? RTM.furnPill(x) : '—'}</td>` };
     return `<tr class="lk" data-go="unidad-${esc(u.id)}">${cols.map(c => cell[c[0]]).join('')}</tr>`; });
   return (us.length ? RTM.colPicker(key, all.filter(c=>c[0]!=='unidad')) : '') + table(cols.map(c => [c[1], c[2]||'', c[0]]), rows, {colkey:key, empty:empty('Sin unidades', 'Agrega unidades una por una o con alta masiva.')});
 };
@@ -299,7 +315,7 @@ V.operacion = id => {
   const x = RTM.get('deals', id); if (!x || !RTM.inSpace(x)) return empty('Operación no encontrada');
   const D = RTM.D(), i = D.dealInfo.get(id), cur = (x.versions||[]).slice(-1)[0];
   const obls = (D.oByDeal.get(id)||[]).slice().sort((a,b)=> (a.cancelled?1:0)-(b.cancelled?1:0) || ((a.due||'9')<(b.due||'9')?-1:1) || (a.seq||0)-(b.seq||0));
-  const T = tabs('d'+id, [['cal','Calendario'],['pag','Pagos'],['doc','Documentos'],['esc','Escrituración y entrega'],...(S.role==='admin'?[['com','Comisión RTM']]:[]),['his','Condiciones e historial'],['seg','Seguimiento']]);
+  const T = tabs('d'+id, [['cal','Calendario'],['pag','Pagos'],['mue','Muebles'],['doc','Documentos'],['esc','Escrituración y entrega'],...(S.role==='admin'?[['com','Comisión RTM']]:[]),['his','Condiciones e historial'],['seg','Seguimiento']]);
   let body = '';
   const showCancelled = tabState['dx'+id];
   if (T.cur === 'cal') { const act = obls.filter(o=>!o.cancelled), can = obls.filter(o=>o.cancelled);
@@ -318,6 +334,11 @@ V.operacion = id => {
   if (T.cur === 'his') body = `<div class="card" style="margin-bottom:14px">${kv([['Precio de lista', esc(fmtM(x.listCents,x.currency))],['Descuento', esc(fmtM(x.discountCents,x.currency))],['Precio final', `<b>${esc(fmtM(x.priceCents,x.currency))}</b>`],['Responsable comercial', esc(x.salesperson)],['Fecha de apartado', fmtD(x.date)],['Vence apartado', fmtD(x.holdExpires)],['Fecha de venta', fmtD(x.soldDate)],['Compradores', (x.buyers||[]).map(b=>`${esc(RTM.clientName(b.clientId))} · ${RTM.fmtPct(b.pct*100)}`).join('<br>')],['Notas', esc(x.notes)]])}</div>
     <h2 style="margin-bottom:10px">Versiones del calendario</h2><ul class="tl">${(x.versions||[]).slice().reverse().map(v => `<li><div class="t">${RTM.fmtTS(v.at)} · ${esc(RTM.userName(v.by))} · aplica desde ${fmtD(v.effective)}</div><b>Versión ${v.v}</b> — ${esc(v.reason||'')}<div class="sm mut">${esc(RTM.schemeSummary(v.cfg))}</div></li>`).join('')}</ul>
     <h2 style="margin:18px 0 10px">Historial de cambios</h2>${RTM.auditList(id)}`;
+  if (T.cur === 'mue') { const m = RTM.furn(x), ed = RTM.can('all');
+    body = m.want !== 'si' ? `<div class="card"><h3>Muebles</h3><p class="mut" style="margin:6px 0 12px">${m.want==='no'?'Este cliente no contrató muebles.':'Falta definir si este cliente quiere amueblar su depto con las diseñadoras.'}</p>${ed?btn(m.want==='no'?'Cambiar a sí':'Definir muebles','editFurn',{id},'pri'):''}</div>`
+    : `<div class="hero" style="margin-bottom:14px"><div class="big3"><div><div class="l">Total muebles</div><div class="v">${m.total?esc(fmtM(m.total,m.cur)):'<span style="color:var(--amb)">Falta monto</span>'}</div></div><div><div class="l">Pagado</div><div class="v gr">${esc(fmtM(m.paid,m.cur))}</div></div><div><div class="l">Falta</div><div class="v">${esc(fmtM(m.bal,m.cur))}</div></div></div>
+      <div>${m.over?`<div class="warn">Pagó ${esc(fmtM(m.over,m.cur))} de más</div>`:m.total&&!m.bal?'<div class="okb">Muebles liquidados</div>':''}<div class="sm" style="margin-top:8px">${kv([['Diseñadoras', esc(m.designer)],['Notas', esc(m.notes)]])}</div><div class="row" style="margin-top:10px">${ed?btn('Registrar pago de muebles','furnPay',{id},'pri')+' '+btn('Editar','editFurn',{id},'sm'):''}</div></div></div>
+      ${table([['Fecha'],['Importe','n'],['Método'],['Referencia / nota'],['']], m.pays.map(p => `<tr><td class="num">${fmtD(p.date)}</td><td class="n num"><b>${esc(fmtM(p.cents,m.cur))}</b></td><td>${esc(K.method[p.method]||'')}</td><td class="sm">${esc([p.reference,p.notes].filter(Boolean).join(' · '))}</td><td>${ed?btn('Quitar','delFurnPay',{id,pid:p.id},'sm dan'):''}</td></tr>`), {empty:'<div class="mut">Sin pagos de muebles todavía.</div>'})}`; }
   if (T.cur === 'seg') body = RTM.followBlock('deal', id);
   const buyers = (x.buyers||[]).map(b => `<a href="#cliente-${esc(b.clientId)}">${esc(RTM.clientName(b.clientId))}</a>${(x.buyers||[]).length>1?` <span class="mut">${RTM.fmtPct(b.pct*100)}</span>`:''}`).join(' · ');
   return `<div class="ph"><div><div class="mut sm"><a href="#operaciones">Operaciones</a> · <a href="#proyecto-${esc(x.projectId)}">${esc(RTM.projName(x.projectId))}</a></div><h1><a href="#unidad-${esc(x.unitId)}" style="color:inherit;text-decoration:none">${esc(RTM.unitLabel(x.unitId))}</a>${demoTag(x)}</h1><div class="sub">${buyers}</div></div><span class="sp"></span>${stPill.deal(x.stage)}</div>

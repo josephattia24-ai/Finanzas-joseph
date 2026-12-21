@@ -52,7 +52,7 @@ document.addEventListener('click', e => {
     if (act.tagName === 'A' && act.dataset.act === 'close') { RTM.closeModal(); return; }
     e.preventDefault(); run(act, e); return;
   }
-  if (go && !e.target.closest('a,button,input,select')) { RTM.go(go.dataset.go); }
+  if (go && !e.target.closest('a,button,input,select')) { if (go.dataset.tab) RTM.tabState['d'+go.dataset.go.replace(/^operacion-/,'')] = go.dataset.tab; RTM.go(go.dataset.go); }
 });
 document.addEventListener('change', e => { const el = e.target; if (el.matches('select[data-act]')) run(el, e); });
 document.addEventListener('keydown', e => {
