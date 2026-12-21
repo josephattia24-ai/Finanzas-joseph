@@ -64,7 +64,7 @@ Next.js + TypeScript + PostgreSQL (Supabase) con Row Level Security por titular/
 - Pruebas: local (`node test.js`, `node suite.js`), E2E en navegador, e integración con servidor simulado.
 
 ## v0.4 — Directores, asistente, pendientes y plazas (21 dic 2026)
-- Socios actuales: Joseph Attia (captación de capital), Gabriel Hanono (búsqueda y negociación de plazas), Benjamín Hanono (legal y due diligence). Porcentajes provisionales en partes iguales: confirmar.
+- Socios actuales: Joseph Attia (captación de capital), Gabriel Hanono (búsqueda y negociación de plazas), Benjamin Hanono (legal y due diligence). Porcentajes provisionales en partes iguales: confirmar.
 - Perfiles: Director (direccion+admin+socio[+inversionista]) y Asistente (rol `asistente`; migración `sql/002_asistente.sql`): captura pero no autoriza, no concilia, no aparta, no ve `mc_corp` ni `mc_agreements`. Probado en servidor (11/11).
 - Pendientes por director (`mc_tasks` + alertas automáticas con `area`): capital, adquisiciones, legal, operación, y "para los tres directores". Responsables por área en `settings.areas`.
 - Adquisiciones = pipeline de plazas (`mc_prospects`): Prospecto → En análisis → En negociación → Due diligence → Firmada → Comprada, o Bateada con motivo. Análisis con `MC.deal` (montos, renta actual vs potencial → vacancia, mantenimiento, otros ingresos, IVA a favor, entradas/salidas). "Crear proyecto" pasa una plaza firmada a Proyectos.

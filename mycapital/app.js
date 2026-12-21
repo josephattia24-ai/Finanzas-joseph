@@ -306,8 +306,8 @@
       if (!def) { const d = DEFAULT[st.role] || 'inicio'; if (st.view !== d && U.views[d]) { st.view = d; st.param = ''; history.replaceState(null, '', location.pathname + location.search); renderQueued = false; return U.render(); } $('#view').innerHTML = '<div class="empty">Pantalla no encontrada</div>'; return; }
       if (!U.allowed(st.view)) { $('#view').innerHTML = `<div class="card empty"><h2 style="font-family:var(--serif)">Acceso denegado</h2><p>Tu perfil (${esc(ROLE_LABEL[st.role])}) no tiene permiso para esta sección.</p></div>`; $('#title').textContent = 'Acceso denegado'; return; }
       $('#title').textContent = t(typeof def.title === 'function' ? def.title(st.param) : def.title);
-      if (Store.isEmpty() && !def.noData) { $('#view').innerHTML = emptyState(); return; }
-      try { $('#view').innerHTML = def.render(st.param); def.bind && def.bind(st.param); } catch (e) { console.error(e); $('#view').innerHTML = `<div class="card"><b>Error al mostrar esta pantalla.</b><div class="calc">${esc(e.stack || e.message)}</div></div>`; }
+      if (Store.isEmpty() && !def.noData) { $('#view').innerHTML = emptyState(); U.hideSplash(); return; }
+      try { $('#view').innerHTML = def.render(st.param); def.bind && def.bind(st.param); U.hideSplash(); } catch (e) { U.hideSplash(); console.error(e); $('#view').innerHTML = `<div class="card"><b>Error al mostrar esta pantalla.</b><div class="calc">${esc(e.stack || e.message)}</div></div>`; }
     });
   };
   function emptyState() {
@@ -316,6 +316,9 @@
       <div class="row" style="justify-content:center;margin-top:18px"><button class="btn gold" data-act="seed">Cargar datos de demostración</button><button class="btn" data-go="config">Empezar con datos reales</button></div>
       <p class="small mut" style="margin-top:14px">Estado de la base: ${esc(Store.mode)}</p></div>`;
   }
+  /* Quita la pantalla de arranque cuando ya hay algo real que mostrar */
+  U.hideSplash = () => { const sp = document.getElementById('splash'); if (sp && !sp.classList.contains('out')) { sp.classList.add('out'); setTimeout(() => sp.remove(), 300); } };
+  setTimeout(U.hideSplash, 25000);
   U.go = (view, param = '') => {
     st.view = view; st.param = param; const h = '#' + view + (param ? '-' + param : '');
     if (location.hash !== h) history.replaceState(null, '', h);

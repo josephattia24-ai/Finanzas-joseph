@@ -11,7 +11,8 @@ window.MC_SB = sb;
 let session = null, profile = null;
 
 /* ---------------- acceso ---------------- */
-const box = (inner) => { document.body.classList.add('auth'); $('#view').innerHTML = `<div class="authbox"><div class="authbrand">MY CAPITAL<small>Inversión inmobiliaria</small></div><div class="card">${inner}</div></div>`; };
+const hideSplash = () => { const sp = document.getElementById('splash'); if (sp) { sp.classList.add('out'); setTimeout(() => sp.remove(), 300); } };
+const box = (inner) => { hideSplash(); document.body.classList.add('auth'); $('#view').innerHTML = `<div class="authbox"><div class="authbrand">MY CAPITAL<small>Inversión inmobiliaria</small></div><div class="card">${inner}</div></div>`; };
 const loginScreen = (msg = '', mode = 'login') => new Promise((resolve) => {
   box(`<h2>${mode === 'signup' ? 'Crear cuenta' : mode === 'reset' ? 'Recuperar contraseña' : 'Iniciar sesión'}</h2>
     ${msg ? `<div class="pend" style="margin-top:12px">${esc(msg)}</div>` : ''}
@@ -49,9 +50,19 @@ const newPassword = () => new Promise((resolve) => {
   $('#pwf').addEventListener('submit', async (e) => { e.preventDefault(); const p = new FormData(e.target).get('p'); const { error } = await sb.auth.updateUser({ password: p }); if (error) $('#pwe').textContent = error.message; else resolve(); });
 });
 const ready = (async () => {
-  let recovering = false;
-  sb.auth.onAuthStateChange((ev, s) => { if (ev === 'PASSWORD_RECOVERY') recovering = true; if (ev === 'SIGNED_OUT') location.reload(); if (s) session = s; });
-  const { data } = await sb.auth.getSession(); session = data.session;
+  let recovering = false, booted = false;
+  sb.auth.onAuthStateChange((ev, s) => { if (ev === 'PASSWORD_RECOVERY') recovering = true; if (ev === 'SIGNED_OUT' && booted) location.reload(); if (s) session = s; });
+  // Entrada automática: si hay una sesión guardada, se espera a que se renueve (al abrir la app después de
+  // un rato la llave vence y se renueva en segundo plano; con red lenta puede tardar). Solo si de verdad no
+  // hay sesión se muestra el login.
+  const hasStored = (() => { try { return !!localStorage.getItem('mycapital-auth'); } catch (e) { return false; } })();
+  for (let i = 0; i < (hasStored ? 6 : 1); i++) {
+    const { data } = await sb.auth.getSession(); session = data.session;
+    if (session) break;
+    await new Promise((r) => setTimeout(r, 700 + i * 500));
+    if (session) break;
+  }
+  booted = true;
   // Enlace de correo vencido o ya usado: se limpia la dirección y se avisa en el login
   let linkMsg = '';
   if (/error_description=/.test(location.hash)) { const q = new URLSearchParams(location.hash.slice(1)); linkMsg = /expired|invalid/i.test(q.get('error_description') || '') ? 'Ese enlace del correo ya se usó o venció. Entra con tu correo y contraseña.' : (q.get('error_description') || ''); history.replaceState(null, '', location.pathname); }
