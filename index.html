@@ -92,7 +92,7 @@ a{color:var(--gd)}
 </head>
 <body>
 <div id="app"></div>
-<script>(function(){var V='202612201845';function chk(){try{fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():V}).then(function(t){t=(t||'').trim();if(t&&t!==V&&sessionStorage.getItem('fin-upd')!==t){sessionStorage.setItem('fin-upd',t);var u=new URL(location.href);u.searchParams.set('v',t);location.replace(u.toString())}}).catch(function(){})}catch(e){}}chk();document.addEventListener('visibilitychange',function(){if(!document.hidden)chk()})})();</script>
+<script>(function(){var V='202612211400';function chk(){try{fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():V}).then(function(t){t=(t||'').trim();if(t&&t!==V&&sessionStorage.getItem('fin-upd')!==t){sessionStorage.setItem('fin-upd',t);var u=new URL(location.href);u.searchParams.set('v',t);location.replace(u.toString())}}).catch(function(){})}catch(e){}}chk();document.addEventListener('visibilitychange',function(){if(!document.hidden)chk()})})();</script>
 <script>
 'use strict';
 /* ===== Configuración ===== */
@@ -1409,7 +1409,7 @@ function vAjustes(){
 
 
 /* ===== Asistente: archivo de capturas compartido ===== */
-const ESTADO_TXT = { pendiente:'Enviado', aprobado:'En el Excel ✓', rechazado:'Rechazado' };
+const ESTADO_TXT = { pendiente:'Enviado', aprobado:'En el Excel ✓', rechazado:'Rechazado', borrado:'Borrado' };
 const hoyISO = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
 const isoDate = s => { const [y,m,d]=String(s).split('-').map(Number); return new Date(y,m-1,d); };
 function asistRef(){ return ls.get('asist') || (S.cfg && S.cfg.asist) || null; }
@@ -1472,7 +1472,7 @@ async function vAsistente(){
      <label class="f">Nota (opcional)<input class="in" id="n" value="${esc(st.nota)}" autocomplete="off"></label>
      <div id="msg"></div>
      <button class="btn" id="ok">Enviar</button>
-     <div class="sec"><h2>Tus capturas</h2><div class="list card" style="padding:4px 14px">${mios.length ? mios.map(x=>`<div class="it"><div style="min-width:0"><div class="t">${esc(x.desc)}</div><div class="s">${esc(x.cuenta)} · ${fechaTxt(isoDate(x.fecha))} · ${TIPOS.find(t=>t.k===x.tipo).l} · <b style="color:${x.estado==='aprobado'?'#2E6B47':x.estado==='rechazado'?'var(--err)':'var(--gd)'}">${ESTADO_TXT[x.estado]||''}</b></div></div><div style="text-align:right"><div class="num">${fmt(x.monto)}</div>${x.estado==='pendiente'?`<button class="chip" data-del="${esc(x.id)}" style="height:28px;font-size:12px;margin-top:4px">Borrar</button>`:''}</div></div>`).join('') : '<div class="it mut">Aún no has capturado nada.</div>'}</div></div>
+     <div class="sec"><h2>Tus capturas</h2><div class="list card" style="padding:4px 14px">${mios.length ? mios.map(x=>`<div class="it" ${x.estado!=='borrado'?`data-ci="${esc(x.id)}" role="button" tabindex="0" style="cursor:pointer"`:'style="opacity:.55"'}><div style="min-width:0"><div class="t">${esc(x.desc)}</div><div class="s">${esc(x.cuenta)} · ${fechaTxt(isoDate(x.fecha))} · ${TIPOS.find(t=>t.k===x.tipo).l} · <b style="color:${x.cambioError?'var(--err)':x.cambioPend?'var(--gd)':x.estado==='aprobado'?'#2E6B47':x.estado==='rechazado'||x.estado==='borrado'?'var(--err)':'var(--gd)'}">${x.cambioError?'⚠ '+esc(x.cambioError):x.cambioPend==='borrar'?'Borrando…':x.cambioPend?'Cambio enviado':(ESTADO_TXT[x.estado]||'')}</b></div></div><div style="text-align:right"><div class="num">${fmt(x.monto)}</div>${x.estado!=='borrado'?'<div class="small mut" style="font-size:11px">Editar ›</div>':''}</div></div>`).join('') : '<div class="it mut">Aún no has capturado nada.</div>'}</div><div class="small mut" style="padding:6px 2px">Toca una captura para corregirla o borrarla.</div></div>
      <button class="btn sm ghost" id="out" style="border-color:#D6CDBC;color:var(--mut)">Cerrar sesión</button>
     </div>`;
     $('#atab').querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{ st.tab=b.dataset.tab; pintar(); scrollTo(0,0); });
@@ -1484,7 +1484,7 @@ async function vAsistente(){
     $('#d').oninput=e=>{ st.desc=e.target.value; }; $('#n').oninput=e=>{ st.nota=e.target.value; }; const ct=$('#ct'); if(ct) ct.onchange=e=>{ st.cat=e.target.value; };
     $('#ref').onclick=cargar;
     $('#out').onclick=()=>{ ls.del('tok'); location.assign(`${AUTH}/logout?post_logout_redirect_uri=${encodeURIComponent(REDIRECT)}`); };
-    $('#app').querySelectorAll('[data-del]').forEach(b=>b.onclick=async()=>{ if(!confirm('¿Borrar esta captura?')) return; try{ cap.data = await capGuardar(ref, d=>{ d.items = d.items.filter(x=>!(x.id===b.dataset.del && x.estado==='pendiente')); }); pintar(); }catch(e){ toast(e.message,true); } });
+    $('#app').querySelectorAll('[data-ci]').forEach(b=>b.onclick=()=>{ const x = cap.data.items.find(y=>y.id===b.dataset.ci); if (x) editarCaptura(x); });
     $('#ok').onclick=async()=>{
       const monto = num(String(st.monto).replace(/,/g,'')); const msg=$('#msg');
       if(!(monto>0)) return msg.innerHTML='<div class="warn">Escribe el monto.</div>';
@@ -1495,6 +1495,48 @@ async function vAsistente(){
       catch(e){ ok.disabled=false; ok.textContent='Enviar'; msg.innerHTML=`<div class="warn" style="color:var(--err)">${esc(e.message)}</div>`; }
     };
   };
+
+  function editarCaptura(x0){
+    const x = { ...x0 }; const cuentas = [...new Set([...(cap.data.cuentas||[]), x.cuenta].filter(Boolean))];
+    const sh=document.createElement('div'); sh.className='sheet'; document.body.appendChild(sh);
+    const close=()=>sh.remove(); sh.onclick=e=>{ if(e.target===sh) close(); };
+    const yaEnExcel = x.estado==='aprobado';
+    const dib = () => { const cats = ((cap.data.cats||{})[x.tipo]||[]);
+      sh.innerHTML = `<div class="panel" role="dialog" aria-label="Editar captura">
+      <div class="row"><button class="chip" data-x aria-label="Cerrar" style="width:44px;height:44px;padding:0;display:flex;align-items:center;justify-content:center">${ic('x',20,2)}</button><h2 style="font-size:17px">Corregir captura</h2><span style="width:44px"></span></div>
+      ${yaEnExcel?'<div class="small mut">Ya está en el Excel de Joseph: el cambio se aplica solo en unos minutos.</div>':''}
+      <div class="seg">${TIPOS.map(t=>`<button data-et="${t.k}" class="${x.tipo===t.k?'on':''}">${t.l}</button>`).join('')}</div>
+      <label class="f">Monto<input class="in" id="xm" inputmode="decimal" value="${x.monto}" style="font-size:22px;height:54px;font-weight:600"></label>
+      <label class="f">Fecha<input class="in" id="xf" type="date" value="${esc(x.fecha)}"></label>
+      <label class="f">Descripción<input class="in" id="xd" value="${esc(x.desc)}" autocomplete="off"></label>
+      <label class="f">Cuenta<select class="in" id="xc">${cuentas.map(c=>`<option ${c===x.cuenta?'selected':''}>${esc(c)}</option>`).join('')}</select></label>
+      ${cats.length?`<label class="f">Categoría<select class="in" id="xk"><option value="">Que la elija la app</option>${cats.map(c=>`<option ${c===x.cat?'selected':''}>${esc(c)}</option>`).join('')}</select></label>`:''}
+      <label class="f">Nota<input class="in" id="xn" value="${esc(x.nota||'')}" autocomplete="off"></label>
+      <button class="btn" id="xok">Guardar cambios</button>
+      <button class="btn sm ghost" id="xdel" style="color:var(--err);border-color:#E2C3BA">Borrar esta captura</button></div>`;
+      $('[data-x]',sh).onclick=close;
+      const leer = () => { x.monto = num(String($('#xm',sh).value).replace(/,/g,'')); x.fecha = $('#xf',sh).value || x.fecha; x.desc = $('#xd',sh).value.trim(); x.cuenta = $('#xc',sh).value; const k=$('#xk',sh); x.cat = k ? k.value : (x.cat||''); x.nota = $('#xn',sh).value.trim(); };
+      sh.querySelectorAll('[data-et]').forEach(b=>b.onclick=()=>{ leer(); if (x.tipo!==b.dataset.et) x.cat=''; x.tipo=b.dataset.et; dib(); });
+      const enviar = async (accion) => {
+        const data = { tipo:x.tipo, fecha:x.fecha, desc:x.desc, monto:x.monto, cuenta:x.cuenta, cat:x.cat||'', nota:x.nota||'' };
+        cap.data = await capGuardar(ref, D => { const it = (D.items||[]).find(y=>y.id===x.id); if (!it) return;
+          if (it.estado==='pendiente' || it.estado==='rechazado') { // todavía no está en el Excel: se cambia directo
+            if (accion==='borrar') D.items = D.items.filter(y=>y.id!==x.id); else { Object.assign(it, data, { estado:'pendiente' }); delete it.dup; delete it.error; } return; }
+          if (it.estado!=='aprobado') return;
+          D.capCambios = D.capCambios || []; D.capCambios = D.capCambios.filter(c=>c.itemId!==x.id || c.accion!=='set' || accion==='borrar');
+          const orig = { tipo:it.tipo, fecha:it.fecha, desc:it.desc, nota:it.nota||'', monto:it.monto, cuenta:it.cuenta, ubic:it.ubic||null };
+          D.capCambios.push({ id:rnd(9), itemId:x.id, accion, data: accion==='borrar'?null:data, orig, por:S.me?(S.me.mail||''):'', fecha:new Date().toISOString() });
+          it.cambioPend = accion; delete it.cambioError; });
+        avisar(cap.data.aviso, accion==='borrar' ? `Tu asistente borró: ${x0.desc}` : `Tu asistente corrigió: ${x.desc}`);
+      };
+      $('#xok',sh).onclick = async () => { leer(); if (!(x.monto>0)) return toast('Pon un monto mayor a cero', true); if (!x.desc) return toast('Escribe una descripción', true);
+        const b=$('#xok',sh); b.disabled=true; b.textContent='Guardando…'; try { await enviar('set'); close(); pintar(); toast(yaEnExcel?'✓ Cambio enviado':'✓ Corregido'); } catch(e) { toast(e.message,true); b.disabled=false; b.textContent='Guardar cambios'; } };
+      let seguro=false;
+      $('#xdel',sh).onclick = async () => { const b=$('#xdel',sh); if (!seguro) { seguro=true; b.textContent=`Toca otra vez para borrar ${fmt(x0.monto)} · ${x0.desc}`; b.style.background='var(--err)'; b.style.color='#fff'; return; }
+        b.disabled=true; b.textContent='Borrando…'; try { await enviar('borrar'); close(); pintar(); toast(yaEnExcel?'✓ Se borrará del Excel en unos minutos':'✓ Borrada'); } catch(e) { toast(e.message,true); b.disabled=false; } };
+    };
+    dib();
+  }
   function pintarSobresAsist(tabs){
     const L = (cap.data.sobres||[]).map(x=>({ ...x }));
     $('#app').innerHTML = `<header class="top"><div><div class="eyebrow">Caja fuerte</div><h1>Sobres</h1></div><button class="chip" id="ref" aria-label="Actualizar" style="width:44px;height:44px;padding:0;display:flex;align-items:center;justify-content:center">${ic('refresh',18)}</button></header>
@@ -1546,20 +1588,70 @@ function catParecida(desc, tipo){
 async function aplicarCapturas(){ return conCandado(async ref => {
   {
     let cap; try { cap = await capLeer(ref); } catch(e) { return 0; }
+    const nc = await aplicarCambiosCap(ref, cap);
+    try { cap = await capLeer(ref); } catch(e) { return nc; }
     const pend = cap.data.items.filter(x=>x.estado==='pendiente' && !x.dup && !x.error);
-    if (!pend.length) return 0;
-    const res = {}; await Promise.all(MESES.map((_,i)=>loadMonth(i).catch(()=>{})));
+    if (!pend.length) { if (nc) { S.months = {}; await loadAll().catch(()=>{}); } return nc; }
+    const res = {}, ubic = {}; await Promise.all(MESES.map((_,i)=>loadMonth(i).catch(()=>{})));
     for (const x of pend) {
-      try { const r = await guardar({ tipo:x.tipo, fecha:isoDate(x.fecha), cat: x.cat || catParecida(x.desc, x.tipo) || '', desc: x.nota ? `${x.desc} (${x.nota})` : x.desc, cuenta:x.cuenta, monto:x.monto }, false); res[x.id] = r.dup ? 'dup' : 'ok'; }
+      try { const r = await guardar({ tipo:x.tipo, fecha:isoDate(x.fecha), cat: x.cat || catParecida(x.desc, x.tipo) || '', desc: x.nota ? `${x.desc} (${x.nota})` : x.desc, cuenta:x.cuenta, monto:x.monto }, false); res[x.id] = r.dup ? 'dup' : 'ok'; if (r.fila) ubic[x.id] = { mes:MESES.indexOf(r.hoja), tipo:x.tipo, row:r.fila }; }
       catch(e) { if (/ocupado|Redirigiendo/.test(e.message)) break; res[x.id] = 'err:' + e.message; }
       const r = res[x.id]; if (!r) continue;
       await capGuardar(ref, D => { const it = D.items.find(y=>y.id===x.id); if (!it) return;
-        if (r === 'ok') { it.estado = 'aprobado'; it.revisado = new Date().toISOString(); } else if (r === 'dup') it.dup = true; else it.error = r.slice(4); });
+        if (r === 'ok') { it.estado = 'aprobado'; it.revisado = new Date().toISOString(); if (ubic[x.id]) it.ubic = ubic[x.id]; } else if (r === 'dup') it.dup = true; else it.error = r.slice(4); });
     }
-    const n = Object.values(res).filter(r=>r==='ok').length; if (n) { S.months = {}; await loadAll().catch(()=>{}); }
-    return n;
+    const n = Object.values(res).filter(r=>r==='ok').length; if (n || nc) { S.months = {}; await loadAll().catch(()=>{}); }
+    return n + nc;
   }
-}, d => (d.items||[]).some(x=>x.estado==='pendiente' && !x.dup && !x.error)); }
+}, d => (d.items||[]).some(x=>x.estado==='pendiente' && !x.dup && !x.error) || (d.capCambios||[]).length>0); }
+
+/* Cambios que hace la asistente a capturas que YA están en el Excel (editar o borrar).
+   Se aplican uno por uno, verificando que el renglón siga siendo el mismo movimiento. */
+function descCap(x){ return x.nota ? `${x.desc} (${x.nota})` : x.desc; }
+async function ubicarCap(o){
+  const mes = o.ubic ? o.ubic.mes : isoDate(o.fecha).getMonth(); const tipo = o.ubic ? o.ubic.tipo : o.tipo;
+  const mon = await loadMonth(mes, true); const rows = mon[tipo].rows; const dsc = norm(descCap(o));
+  const igual = r => Math.abs(r.monto - o.monto) < 0.01 && (norm(r.desc) === dsc || norm(r.desc).startsWith(norm(o.desc)));
+  if (o.ubic) { const r = rows.find(x=>x.row===o.ubic.row); if (r && igual(r)) return { mes, tipo, row:r.row }; }
+  const c = rows.filter(igual); if (c.length === 1) return { mes, tipo, row:c[0].row };
+  if (c.length > 1) { const f = isoDate(o.fecha); const best = c.find(r=>r.fecha && r.fecha.toDateString()===f.toDateString()) || c[0]; return { mes, tipo, row:best.row }; }
+  return null;
+}
+async function aplicarCambiosCap(ref, cap){
+  const Q = (cap.data.capCambios||[]).slice(); let n = 0;
+  for (const cb of Q) {
+    let res = 'ok', nuevaUbic = null;
+    try {
+      const loc = await ubicarCap(cb.orig);
+      if (!loc) res = 'No encontré ese movimiento en el Excel (¿lo cambió Joseph?).';
+      else {
+        const T0 = TIPOS.find(t=>t.k===loc.tipo); const [cf,,,,cm] = T0.c; const hoja = MESES[loc.mes];
+        if (cb.accion === 'borrar') { await patchRange(hoja, `${cf}${loc.row}:${cm}${loc.row}`, [['','','','','']]); }
+        else {
+          const d = cb.data, f = isoDate(d.fecha);
+          if (f.getFullYear() !== S.year) throw new Error(`La fecha es de ${f.getFullYear()} y el Excel es de ${S.year}.`);
+          if (d.tipo === loc.tipo && f.getMonth() === loc.mes) {
+            const fx = (await g(ws(hoja)+`/range(address='${cf}${loc.row}:${cm}${loc.row}')?$select=formulas`)).formulas[0]; const nv = [...fx];
+            nv[0] = toSerial(f); if (d.cat) nv[1] = d.cat; else if (!String(fx[1]).startsWith('=')) nv[1] = catParecida(descCap(d), d.tipo) || fx[1];
+            nv[2] = descCap(d); nv[3] = d.cuenta; nv[4] = d.monto;
+            await patchRange(hoja, `${cf}${loc.row}:${cm}${loc.row}`, [nv]); nuevaUbic = loc;
+          } else {
+            const r = await guardar({ tipo:d.tipo, fecha:f, cat: d.cat || catParecida(d.desc, d.tipo) || '', desc:descCap(d), cuenta:d.cuenta, monto:d.monto }, true);
+            await patchRange(hoja, `${cf}${loc.row}:${cm}${loc.row}`, [['','','','','']]);
+            if (r && r.fila) nuevaUbic = { mes:MESES.indexOf(r.hoja), tipo:d.tipo, row:r.fila };
+          }
+        }
+      }
+    } catch(e) { if (/ocupado|Redirigiendo/.test(e.message)) break; res = e.message; }
+    await capGuardar(ref, D => { D.capCambios = (D.capCambios||[]).filter(x=>x.id!==cb.id); const it = (D.items||[]).find(y=>y.id===cb.itemId); if (!it) return;
+      delete it.cambioPend;
+      if (res !== 'ok') { it.cambioError = res; return; } delete it.cambioError;
+      if (cb.accion === 'borrar') { it.estado = 'borrado'; delete it.ubic; } else { Object.assign(it, cb.data); if (nuevaUbic) it.ubic = nuevaUbic; } });
+    if (res === 'ok') n++;
+  }
+  return n;
+}
+
 async function capPendientes(){ const ref = asistRef(); if (!ref || ls.get('asist')) return null; try { CAP = await capLeer(ref); return CAP.data.items.filter(x=>x.estado==='pendiente'); } catch(e) { return null; } }
 async function vAprobar(){
   const ref = asistRef();
@@ -1590,10 +1682,10 @@ async function vAprobar(){
         const dsc = x.nota ? `${x.desc} (${x.nota})` : x.desc;
         let r = await guardar({ tipo:x.tipo, fecha:isoDate(x.fecha), cat:x.cat, desc:dsc, cuenta:x.cuenta, monto:x.monto }, !!x.dup);
         if (r.dup) { if (!x.dup && !confirm(`“${x.desc}” ${fmt(x.monto)} parece duplicado de “${r.dup.desc}”. ¿Guardarlo de todos modos?`)) continue; r = await guardar({ tipo:x.tipo, fecha:isoDate(x.fecha), cat:x.cat, desc:dsc, cuenta:x.cuenta, monto:x.monto }, true); }
-        hechos.push(x.id);
+        hechos.push(x.id); if (r && r.fila) x.ubic = { mes:MESES.indexOf(r.hoja), tipo:x.tipo, row:r.fila };
       } catch(e) { toast(`${x.desc}: ${e.message}`, true); break; }
     }
-    if (hechos.length) { await capGuardar(ref, d=>{ for (const it of d.items) if (hechos.includes(it.id)) { it.estado='aprobado'; it.revisado=new Date().toISOString(); delete it.dup; delete it.error; } }).catch(e=>toast(e.message,true));
+    if (hechos.length) { await capGuardar(ref, d=>{ for (const it of d.items) if (hechos.includes(it.id)) { it.estado='aprobado'; it.revisado=new Date().toISOString(); delete it.dup; delete it.error; const px = pend.find(y=>y.id===it.id); if (px && px.ubic) it.ubic = px.ubic; } }).catch(e=>toast(e.message,true));
       for (const id of hechos) pend.splice(pend.findIndex(x=>x.id===id),1); toast(`✓ ${hechos.length} en tu Excel`); }
     dibujar();
   }
