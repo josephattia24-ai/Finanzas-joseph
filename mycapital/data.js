@@ -4,7 +4,7 @@
 (function () {
   'use strict';
   const COLLS = ['users', 'investors', 'projects', 'holdings', 'installments', 'payments', 'allocations', 'leases', 'expenses',
-    'banktx', 'imports', 'closings', 'distlines', 'crm', 'opps', 'oppEvents', 'tickets', 'docs', 'agreements', 'corp', 'audit', 'settings', 'inventory'];
+    'banktx', 'imports', 'closings', 'distlines', 'crm', 'opps', 'oppEvents', 'tickets', 'docs', 'agreements', 'corp', 'audit', 'settings', 'inventory', 'prospects', 'tasks'];
   const P = (c) => 'mc_' + c;
   const S = {}; COLLS.forEach((c) => (S[c] = new Map()));
   const listeners = new Set();
@@ -70,7 +70,20 @@
       await write(c, rec);
       return rec;
     },
-    async putMany(c, recs) { for (const r of recs) await Store.put(c, r, { silent: true }); emit(); },
+    /* Carga en bloque (más rápida y sin quedar a medias por registro) */
+    async putMany(c, recs) {
+      const now = new Date().toISOString();
+      recs.forEach((r) => { if (!r.id) r.id = uid(c.slice(0, 2)); r.updatedAt = now; if (!r.createdAt) r.createdAt = now; S[c].set(r.id, r); });
+      if (db && db.bulk) await db.bulk(P(c), recs.map((r) => JSON.parse(JSON.stringify(r))));
+      else if (db) { for (const r of recs) await write(c, r); } else saveLocal();
+      emit();
+    },
+    /* Borra todos los datos de la app (no toca usuarios reales). Solo para el entorno de demostración. */
+    async clearAll() {
+      for (const c of COLLS) { if (c === 'users') { for (const u of Store.all('users').filter((u) => !u.real)) await Store.del('users', u.id); continue; }
+        if (db && db.bulkDelete) await db.bulkDelete(P(c)); else if (db) { for (const r of Store.all(c)) await db.collection(P(c)).doc(r.id).delete(); } S[c].clear(); }
+      saveLocal(); emit();
+    },
     async del(c, id) { S[c].delete(id); emit(); if (db) await db.collection(P(c)).doc(id).delete(); else saveLocal(); },
     /* Candado por proyecto para proteger el inventario de participaciones ante reservas simultáneas.
        Toma el candado, relee el estado más reciente y solo entonces ejecuta. */

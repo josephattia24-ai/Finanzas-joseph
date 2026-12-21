@@ -283,6 +283,59 @@
     };
   };
 
+
+  /* ---------- 15b. Análisis de una plaza (formato simplificado de dirección) ----------
+     Todo en pesos (es análisis, no contabilidad). Entradas y salidas mensuales separadas.
+     x: price, acqCosts{concepto: monto}, capex, rentNow, rentPotential, leaseUpMonths, maintIncome, otherIncome,
+        chargeIva, ivaPct, ivaCredit (IVA a favor de la compra), maintCost, predial, insurance, adminPct, adminOnIva,
+        taxes, otherCosts, reservePct, debt, ratePct, amortYears, holdYears, exitCapPct, rentGrowthPct, saleCostsPct, start */
+  MC.deal = function (x) {
+    const n = (k) => +x[k] || 0;
+    const price = n('price'), acq = Object.values(x.acqCosts || {}).reduce((a, v) => a + (+v || 0), 0), capex = n('capex');
+    const total = price + acq + capex, debt = n('debt'), equity = total - debt;
+    const rentNow = n('rentNow'), rentPot = n('rentPotential') || rentNow;
+    const vacancyPct = rentPot ? Math.max(0, (1 - rentNow / rentPot) * 100) : 0;
+    const ivaPct = x.ivaPct == null ? 16 : n('ivaPct');
+    const month = (rent) => {
+      const maintIn = n('maintIncome'), other = n('otherIncome');
+      const ivaIn = x.chargeIva ? (rent + maintIn) * ivaPct / 100 : 0;
+      const reserve = rent * n('reservePct') / 100;
+      const adminBase = rent + maintIn + other + (x.adminOnIva ? ivaIn : 0);
+      const admin = adminBase * n('adminPct') / 100;
+      const opex = n('maintCost') + n('predial') + n('insurance') + n('taxes') + n('otherCosts') + admin + reserve;
+      const noiM = rent + maintIn + other - opex;
+      return { rent, maintIn, other, ivaIn, reserve, admin, opex, noiM };
+    };
+    const r = n('ratePct') / 100 / 12, nper = n('amortYears') * 12;
+    const debtSvcM = debt ? (r ? (debt * r) / (1 - Math.pow(1 + r, -nper || -1)) : debt / Math.max(nper, 1)) : 0;
+    const now = month(rentNow), stab = month(rentPot);
+    const ivaMonths = x.chargeIva && n('ivaCredit') && now.ivaIn ? n('ivaCredit') / now.ivaIn : 0;
+    const entradas = [['Renta', now.rent], ['Mantenimiento cobrado', now.maintIn], ['Otros ingresos del negocio', now.other], ...(x.chargeIva ? [['IVA cobrado', now.ivaIn]] : [])].filter((e) => e[1]);
+    const salidas = [['Mantenimiento', n('maintCost')], ['Predial', n('predial')], ['Seguros', n('insurance')], ['Administración', now.admin], ['Impuestos y derechos', n('taxes')], ['Otros gastos', n('otherCosts')],
+      ['Reserva por vacancia o incobrables', now.reserve], ['Servicio de deuda', debtSvcM], ...(x.chargeIva ? [['IVA a pagar al SAT', now.ivaIn]] : [])].filter((e) => e[1]);
+    const inM = entradas.reduce((a, e) => a + e[1], 0), outM = salidas.reduce((a, e) => a + e[1], 0);
+    const noi = now.noiM * 12, noiStab = stab.noiM * 12;
+    const g = n('rentGrowthPct') / 100, hold = Math.max(1, Math.round(n('holdYears') || 10)), L = Math.min(12, n('leaseUpMonths'));
+    const start = x.start || today(); const flows = [{ date: start, amount: -equity }];
+    let bal = debt, cum = -equity, payback = null, totalIn = 0, ivaLeft = x.chargeIva ? n('ivaCredit') : 0;
+    for (let y = 1; y <= hold; y++) {
+      const grow = Math.pow(1 + g, y - 1);
+      const noiY = (y === 1 && rentPot > rentNow ? (now.noiM * Math.max(L, 0) + stab.noiM * (12 - Math.max(L, 0))) : stab.noiM * 12) * (y === 1 ? 1 : grow);
+      const ivaKeep = Math.min(ivaLeft, now.ivaIn * 12 * grow); ivaLeft -= ivaKeep;
+      for (let m = 0; m < 12 && bal > 0; m++) { const it = bal * r; bal = Math.max(0, bal - (debtSvcM - it)); }
+      let cf = noiY - debtSvcM * 12 + ivaKeep;
+      if (y === hold) cf += (stab.noiM * 12 * Math.pow(1 + g, hold)) / ((n('exitCapPct') || 10) / 100) * (1 - n('saleCostsPct') / 100) - bal;
+      totalIn += cf; cum += cf; if (payback === null && cum >= 0) payback = y;
+      flows.push({ date: addMonths(start, 12 * y), amount: cf });
+    }
+    const irr = equity > 0 ? MC.xirr(flows) : null;
+    return { price, acq, capex, total, debt, equity, rentNow, rentPot, vacancyPct, noi, noiStab, debtSvcM,
+      capRate: price ? (noi / price) * 100 : 0, capRateStab: price ? (noiStab / price) * 100 : 0, yieldOnCost: total ? (noi / total) * 100 : 0,
+      cashOnCash: equity ? ((noi - debtSvcM * 12) / equity) * 100 : 0, dscr: debtSvcM ? noi / (debtSvcM * 12) : null,
+      irr: irr == null ? null : irr * 100, multiple: equity ? totalIn / equity : 0, payback, flows,
+      entradas, salidas, inM, outM, netM: inM - outM, netMWithIvaCredit: inM - outM + (ivaMonths > 0 ? now.ivaIn : 0), ivaMonths, ivaIn: now.ivaIn };
+  };
+
   MC.sensitivity = function (x, vacancies = [0, 5, 10, 20], rentChanges = [-15, -5, 0, 5]) {
     return vacancies.map((v) => rentChanges.map((rc) => MC.acquisition({ ...x, vacancyPct: v, monthlyRent: x.monthlyRent * (1 + rc / 100) }).cashOnCash));
   };

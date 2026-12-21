@@ -106,4 +106,16 @@ t('Aliados: escalones simulados (15% → 7.5%, 18% → 9 pts)', () => {
   assert.strictEqual(MC.allySimulate(ag, MC.toC(1500000), 15).amountC, MC.toC(750000));
 });
 
+t('Análisis de plaza: JAC con y sin IVA, entradas/salidas y CAP', () => {
+  const base = { price: 42e6, acqCosts: { 'Gastos de adquisición': 2.3e6 }, capex: 1.5e6, rentNow: 339000, adminPct: 3, holdYears: 10, exitCapPct: 9.5 };
+  const sinIva = MC.deal(base);
+  assert.ok(Math.abs(sinIva.netM - 328830) < 0.01); assert.ok(Math.abs(sinIva.total - 45.8e6) < 1);
+  const conIva = MC.deal({ ...base, chargeIva: true, adminOnIva: true, ivaCredit: 1.5e6 });
+  assert.ok(Math.abs(conIva.netMWithIvaCredit - 381442.8) < 0.01);
+  assert.ok(Math.abs(conIva.netMWithIvaCredit * 0.2 - 76288.56) < 0.01 && Math.abs(sinIva.netM * 0.2 - 65766) < 0.01);
+  assert.ok(conIva.ivaMonths > 27 && conIva.ivaMonths < 28);
+  const v = MC.deal({ price: 100e6, rentNow: 600000, rentPotential: 800000 }); assert.ok(Math.abs(v.vacancyPct - 25) < 1e-9);
+  assert.ok(Math.abs(MC.deal({ price: 100e6, rentNow: 1e6, maintIncome: 100000, maintCost: 100000 }).capRate - 12) < 1e-9);
+});
+
 console.log(`\n${n} pruebas OK`);

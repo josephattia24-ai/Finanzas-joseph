@@ -70,6 +70,7 @@
   U.act('changeBank', (el) => {
     requireInternal(); const i = Store.get('investors', el.dataset.id);
     if (i.bankPending) {
+      U.requireOperate();
       if (i.bankPending.requestedBy === st.userId) throw new Error('El cambio lo solicitaste tú; debe aprobarlo otro usuario autorizado.');
       return U.form({ title: 'Aprobar cambio de cuenta', intro: `<p>Nueva cuenta solicitada por ${esc(U.userName(i.bankPending.requestedBy))}: <b>${esc(i.bankPending.bank)}</b>. Verificación: ${esc(i.bankPending.verification)}</p>`, fields: [{ id: 'ok', label: 'Decisión', type: 'select', options: [['si', 'Aprobar'], ['no', 'Rechazar']] }],
         onSubmit: async (v) => { const old = i.bank; if (v.ok === 'si') i.bank = i.bankPending.bank; const req = i.bankPending; i.bankPending = null; await Store.put('investors', i); await U.log('Cambio de cuenta bancaria ' + (v.ok === 'si' ? 'aprobado' : 'rechazado'), `${i.name}: ${old} → ${req.bank}`);
@@ -126,7 +127,7 @@
   }
   U.act('ptab', (el) => { ptab = el.dataset.k; U.render(); });
   U.act('editProj', (el) => {
-    requireInternal(); const p = el.dataset.id ? Store.get('projects', el.dataset.id) : { totalUnits: 100, ownUnits: 0, status: 'En análisis', valuations: [], acqCosts: {}, hue: Store.all('projects').length };
+    U.requireOperate(); const p = el.dataset.id ? Store.get('projects', el.dataset.id) : { totalUnits: 100, ownUnits: 0, status: 'En análisis', valuations: [], acqCosts: {}, hue: Store.all('projects').length };
     const STATUSES = ['En análisis', 'En negociación', 'En revisión jurídica', 'En levantamiento de capital', 'En proceso de adquisición', 'En construcción', 'En adecuaciones', 'En operación', 'En proceso de venta', 'Vendido', 'Cerrado'];
     U.form({ title: el.dataset.id ? 'Editar proyecto' : 'Nuevo proyecto', fields: [{ id: 'name', label: 'Nombre', value: p.name, required: true }, { id: 'alias', label: 'Alias', value: p.alias }, { id: 'type', label: 'Tipo de inmueble', value: p.type, required: true }, { id: 'status', label: 'Estado', type: 'select', options: STATUSES, value: p.status },
       { id: 'city', label: 'Ciudad', value: p.city }, { id: 'address', label: 'Dirección', value: p.address }, { id: 'lat', label: 'Latitud', type: 'number', step: 'any', value: p.lat }, { id: 'lng', label: 'Longitud', type: 'number', step: 'any', value: p.lng },
@@ -141,7 +142,7 @@
       } });
   });
   U.act('addHolding', (el) => {
-    requireInternal(); const p = Store.get('projects', el.dataset.id);
+    U.requireOperate(); const p = Store.get('projects', el.dataset.id);
     U.form({ title: 'Registrar compra de participaciones', intro: `<p class="small mut">Disponibles: ${MC.capTable(p, Store.all('holdings')).available} pts · precio de lista ${U.fmtPlain(p.unitPriceC)}</p>`,
       fields: [{ id: 'inv', label: 'Inversionista', type: 'select', options: Store.all('investors').map((i) => [i.id, i.name]) }, { id: 'units', label: 'Puntos', type: 'number', required: true, min: 1 }, { id: 'price', label: 'Precio pactado por punto', type: 'number', step: '0.01', value: p.unitPriceC / 100 },
         { id: 'plan', label: 'Plan de aportaciones', type: 'select', options: [['unico', 'Pago único'], ['enganche', 'Enganche + mensualidades'], ['iguales', 'Exhibiciones iguales mensuales']] }, { id: 'down', label: 'Enganche (%)', type: 'number', value: 30 }, { id: 'months', label: 'Número de mensualidades / exhibiciones', type: 'number', value: 4 }, { id: 'start', label: 'Primer vencimiento', type: 'date', value: MC.today() },
@@ -156,15 +157,15 @@
         await U.log('Compra de participaciones', `${U.invName(v.inv)} · ${p.name} · ${v.units} pts · ${U.fmtPlain(total)} · ${sch.length} cuotas`); U.toast('Compra registrada con su calendario');
       } });
   });
-  U.act('confirmRes', async (el) => { requireInternal(); const h = Store.get('holdings', el.dataset.id); const p = Store.get('projects', h.projectId);
+  U.act('confirmRes', async (el) => { U.requireOperate(); const h = Store.get('holdings', el.dataset.id); const p = Store.get('projects', h.projectId);
     h.status = 'formalizada'; h.confirmedBy = st.userId; await Store.put('holdings', h);
     if (!Store.where('installments', (i) => i.holdingId === h.id).length) for (const s of MC.schedule({ totalC: h.units * h.pricePerUnitC, downPct: 30, months: 6, start: MC.today(), holdingId: h.id })) await Store.put('installments', { ...s, investorId: h.investorId }, { silent: true });
     await U.log('Confirmó apartado', `${U.invName(h.investorId)} · ${p.name} · ${h.units} pts`); U.toast('Apartado confirmado y calendario generado'); });
-  U.act('cancelRes', async (el) => { requireInternal(); const h = Store.get('holdings', el.dataset.id); h.status = 'cancelada'; await Store.put('holdings', h); await U.log('Canceló apartado', `${U.invName(h.investorId)} · ${h.units} pts`); });
-  U.act('transferH', (el) => { requireInternal(); const h = Store.get('holdings', el.dataset.id);
+  U.act('cancelRes', async (el) => { U.requireOperate(); const h = Store.get('holdings', el.dataset.id); h.status = 'cancelada'; await Store.put('holdings', h); await U.log('Canceló apartado', `${U.invName(h.investorId)} · ${h.units} pts`); });
+  U.act('transferH', (el) => { U.requireOperate(); const h = Store.get('holdings', el.dataset.id);
     U.form({ title: 'Ceder participación', intro: '<p class="small mut">La cesión cierra los derechos del cedente en la fecha efectiva. Las distribuciones históricas no se modifican.</p>', fields: [{ id: 'to', label: 'Cesionario', type: 'select', options: Store.all('investors').filter((i) => i.id !== h.investorId).map((i) => [i.id, i.name]) }, { id: 'units', label: 'Puntos a ceder', type: 'number', value: h.units, required: true }, { id: 'eff', label: 'Fecha efectiva', type: 'date', value: MC.today(), required: true }],
       onSubmit: async (v) => { const tr = MC.transfer(h, v.to, v.units, v.eff, Store.uid('h')); await Store.put('holdings', tr.closed); for (const c of tr.created) await Store.put('holdings', c); await U.log('Cesión de participación', `${U.invName(h.investorId)} → ${U.invName(v.to)} · ${v.units} pts · ${v.eff}`); U.toast('Cesión registrada'); } }); });
-  U.act('addVal', (el) => { requireInternal(); const p = Store.get('projects', el.dataset.id);
+  U.act('addVal', (el) => { U.requireOperate(); const p = Store.get('projects', el.dataset.id);
     U.form({ title: 'Registrar avalúo', fields: [{ id: 'date', label: 'Fecha', type: 'date', value: MC.today(), required: true }, { id: 'value', label: 'Valor (MXN)', type: 'number', step: '0.01', required: true }, { id: 'source', label: 'Fuente', required: true, placeholder: 'Perito, avalúo bancario…' }, { id: 'method', label: 'Metodología', required: true, placeholder: 'Capitalización de rentas, comparables…' }],
       onSubmit: async (v) => { p.valuations = [...(p.valuations || []), { date: v.date, valueC: C(v.value), source: v.source, method: v.method, by: st.userId }]; await Store.put('projects', p); await U.log('Registró avalúo', `${p.name} · ${U.fmtPlain(C(v.value))}`); } }); });
 
@@ -192,7 +193,7 @@
     requireInternal();
     U.form({ title: 'Registrar depósito de inversionista', intro: '<p class="small mut">Se aplica a las cuotas abiertas más antiguas (o a la que elijas). Un depósito puede cubrir varias cuotas; el excedente queda como saldo a favor.</p>',
       fields: [{ id: 'inv', label: 'Inversionista', type: 'select', options: Store.all('investors').sort((a, b) => a.name.localeCompare(b.name)).map((i) => [i.id, i.name]) }, { id: 'proj', label: 'Proyecto', type: 'select', options: [['', 'Cualquiera (más antiguas primero)'], ...Store.all('projects').map((p) => [p.id, p.name])] },
-        { id: 'amount', label: 'Importe (MXN)', type: 'number', step: '0.01', required: true }, { id: 'date', label: 'Fecha valor', type: 'date', value: MC.today(), required: true }, { id: 'ref', label: 'Referencia bancaria', required: true }, { id: 'status', label: 'Estado', type: 'select', options: [['conciliado', 'Conciliado contra banco'], ['en_revision', 'En revisión']] }],
+        { id: 'amount', label: 'Importe (MXN)', type: 'number', step: '0.01', required: true }, { id: 'date', label: 'Fecha valor', type: 'date', value: MC.today(), required: true }, { id: 'ref', label: 'Referencia bancaria', required: true }, { id: 'status', label: 'Estado', type: 'select', options: U.canOperate() ? [['conciliado', 'Conciliado contra banco'], ['en_revision', 'En revisión']] : [['en_revision', 'En revisión (lo concilia un director)']] }],
       onSubmit: async (v) => {
         if (Store.where('payments', (p) => p.investorId === v.inv && p.ref === v.ref && p.amountC === C(v.amount) && p.date === v.date && p.status !== 'revertido').length) throw new Error('Ya existe un depósito con la misma referencia, fecha e importe');
         const open = K.holdingsOf(v.inv).filter((h) => !v.proj || h.projectId === v.proj).flatMap((h) => K.hsum(h).rows);
@@ -204,13 +205,13 @@
         U.toast(ap.creditC ? `Aplicado. Excedente sin aplicar: ${U.fmtPlain(ap.creditC)}` : 'Depósito aplicado');
       } });
   });
-  U.act('reconcilePay', async (el) => { requireInternal(); const p = Store.get('payments', el.dataset.id); p.status = 'conciliado'; p.reconciledBy = st.userId; await Store.put('payments', p); await U.log('Concilió comprobante', `${U.invName(p.investorId)} · ${U.fmtPlain(p.amountC)}`); U.toast('Conciliado: ahora cuenta como pagado'); });
-  U.act('rejectPay', async (el) => { requireInternal(); const p = Store.get('payments', el.dataset.id); p.status = 'revertido'; p.note = 'Rechazado en revisión'; await Store.put('payments', p); await U.log('Rechazó comprobante', `${U.invName(p.investorId)} · ${U.fmtPlain(p.amountC)}`); });
+  U.act('reconcilePay', async (el) => { U.requireOperate(); const p = Store.get('payments', el.dataset.id); p.status = 'conciliado'; p.reconciledBy = st.userId; await Store.put('payments', p); await U.log('Concilió comprobante', `${U.invName(p.investorId)} · ${U.fmtPlain(p.amountC)}`); U.toast('Conciliado: ahora cuenta como pagado'); });
+  U.act('rejectPay', async (el) => { U.requireOperate(); const p = Store.get('payments', el.dataset.id); p.status = 'revertido'; p.note = 'Rechazado en revisión'; await Store.put('payments', p); await U.log('Rechazó comprobante', `${U.invName(p.investorId)} · ${U.fmtPlain(p.amountC)}`); });
   U.act('payHistory', () => {
     const list = Store.all('payments').sort((a, b) => b.date.localeCompare(a.date)).slice(0, 60);
     U.modal(`<h2>Depósitos registrados</h2><p class="small mut">Una devolución bancaria revierte el depósito y reabre el saldo de las cuotas. Las correcciones se hacen con movimientos compensatorios, nunca borrando.</p>${U.table([{ h: 'Fecha', f: (p) => fdate(p.date) }, { h: 'Inversionista', f: (p) => esc(U.invName(p.investorId)) }, { h: 'Importe', n: 1, f: (p) => fmt(p.amountC) }, { h: 'Estado', f: (p) => tag(p.status) }, { h: '', f: (p) => p.status === 'conciliado' ? `<button class="btn sm ghost" data-act="reversePay" data-id="${esc(p.id)}">Devolución</button>` : '' }], list, { cls: 'scroll' })}<div class="row mt" style="justify-content:flex-end"><button class="btn" data-act="close">Cerrar</button></div>`);
   });
-  U.act('reversePay', async (el) => { requireInternal(); const p = Store.get('payments', el.dataset.id); p.status = 'revertido'; p.note = 'Devolución bancaria ' + MC.today(); await Store.put('payments', p); await U.log('Devolución bancaria', `${U.invName(p.investorId)} · ${U.fmtPlain(p.amountC)} · saldo reabierto`); U.close(); U.toast('Devolución registrada; el saldo se reabrió'); });
+  U.act('reversePay', async (el) => { U.requireOperate(); const p = Store.get('payments', el.dataset.id); p.status = 'revertido'; p.note = 'Devolución bancaria ' + MC.today(); await Store.put('payments', p); await U.log('Devolución bancaria', `${U.invName(p.investorId)} · ${U.fmtPlain(p.amountC)} · saldo reabierto`); U.close(); U.toast('Devolución registrada; el saldo se reabrió'); });
 
   /* ---------- Rentas y contratos ---------- */
   function rentRollCard(pid) {
@@ -246,10 +247,11 @@
     const kinds = { opex: 'Operativo', capex: 'Inversión de capital', financiero: 'Obligación financiera', corporativo: 'Corporativo MY CAPITAL' };
     return `<div class="grid g2 mb"><div class="card"><h3>Presupuesto vs real · ${fper(ym)}</h3>${Object.keys(byCat).length ? U.bars(Object.entries(byCat).map(([k, v]) => ({ label: `${k}${v.budget ? ` · ppto ${U.fmtPlain(v.budget, false)}` : ''}`, valueHtml: fmt(v.real) + (v.budget && v.real > v.budget ? ` <span class="tag bad">+${pct(((v.real - v.budget) / v.budget) * 100, 0)}</span>` : ''), pct: v.budget ? (v.real / v.budget) * 100 : 100, color: v.budget && v.real > v.budget ? 'var(--bad)' : '' }))) : '<p class="mut">Sin gastos este mes</p>'}</div>
       <div class="card"><h3>Separación</h3><div class="list">${Object.entries(kinds).map(([k, l]) => `<div><span>${l}</span><b>${fmt(MC.sum(ex.filter((e) => (e.kind || 'opex') === k), (e) => e.amountC))}</b></div>`).join('')}</div><p class="small mut">Las comisiones de administración de MY CAPITAL se marcan como intercompañía para no duplicarlas en el portal de socios.</p></div></div>
-    <div class="card"><h3>Movimientos <span class="row"><button class="btn sm" data-act="expXlsx">Excel</button><button class="btn sm pri" data-act="addExp" data-id="${esc(pid || '')}">Registrar gasto</button></span></h3>${U.table([{ h: 'Fecha', f: (e) => fdate(e.date) }, ...(pid ? [] : [{ h: 'Proyecto', f: (e) => esc(U.projName(e.projectId)) }]), { h: 'Categoría', f: (e) => esc(e.category) + (e.intercompany ? ' <span class="tag info">Intercompañía</span>' : '') }, { h: 'Proveedor', f: (e) => esc(e.supplier) }, { h: 'Importe', n: 1, f: (e) => fmt(e.amountC) }, { h: 'IVA', n: 1, f: (e) => fmt(e.ivaC) }, { h: 'Autorizó', f: (e) => esc(U.userName(e.approvedBy)) }, { h: 'Pago', f: (e) => tag(e.status) }], ex, { cls: 'scroll' })}</div>`;
+    <div class="card"><h3>Movimientos <span class="row"><button class="btn sm" data-act="expXlsx">Excel</button><button class="btn sm pri" data-act="addExp" data-id="${esc(pid || '')}">Registrar gasto</button></span></h3>${U.table([{ h: 'Fecha', f: (e) => fdate(e.date) }, ...(pid ? [] : [{ h: 'Proyecto', f: (e) => esc(U.projName(e.projectId)) }]), { h: 'Categoría', f: (e) => esc(e.category) + (e.intercompany ? ' <span class="tag info">Intercompañía</span>' : '') }, { h: 'Proveedor', f: (e) => esc(e.supplier) }, { h: 'Importe', n: 1, f: (e) => fmt(e.amountC) }, { h: 'IVA', n: 1, f: (e) => fmt(e.ivaC) }, { h: 'Autorizó', f: (e) => e.approvedBy ? esc(U.userName(e.approvedBy)) : (U.canOperate() ? `<button class="btn sm gold" data-act="approveExp" data-id="${esc(e.id)}">Autorizar</button>` : tag('Pendiente')) }, { h: 'Pago', f: (e) => tag(e.status) }], ex, { cls: 'scroll' })}</div>`;
   }
   U.view('gastos', { title: 'Gastos', render: () => `<div class="row mb">${sel('fProj', projOpts(), fProj)}</div>` + expensesCard(fProj) });
   U.act('expXlsx', () => U.xlsx('Gastos.xlsx', [{ name: 'Gastos', cols: [{ h: 'Fecha', x: (e) => e.date }, { h: 'Proyecto', x: (e) => U.projName(e.projectId) }, { h: 'Categoría', x: (e) => e.category }, { h: 'Tipo', x: (e) => e.kind }, { h: 'Proveedor', x: (e) => e.supplier }, { h: 'Importe', x: (e) => e.amountC / 100 }, { h: 'IVA', x: (e) => e.ivaC / 100 }, { h: 'Presupuesto mensual', x: (e) => (e.budgetMonthlyC || 0) / 100 }, { h: 'Estado', x: (e) => e.status }], rows: Store.all('expenses') }]));
+  U.act('approveExp', async (el) => { U.requireOperate(); const e = Store.get('expenses', el.dataset.id); if (e.preparedBy === st.userId) throw new Error('Quien captura el gasto no puede autorizarlo'); e.approvedBy = st.userId; await Store.put('expenses', e); await U.log('Autorizó gasto', `${U.projName(e.projectId)} · ${e.category} · ${U.fmtPlain(e.amountC)}`); U.toast('Gasto autorizado'); });
   U.act('addExp', (el) => { requireInternal();
     const CATS = ['Predial', 'Seguros', 'Mantenimiento', 'Seguridad', 'Limpieza', 'Electricidad', 'Agua', 'Reparaciones', 'Administración', 'Honorarios legales', 'Honorarios contables', 'Comisiones fiduciarias', 'Gastos bancarios', 'Remodelaciones', 'Gastos extraordinarios', 'Reservas', 'Impuestos', 'Servicio de deuda'];
     U.form({ title: 'Registrar gasto', fields: [{ id: 'pid', label: 'Proyecto', type: 'select', options: Store.all('projects').map((p) => [p.id, p.name]), value: el.dataset.id }, { id: 'date', label: 'Fecha', type: 'date', value: MC.today(), required: true }, { id: 'category', label: 'Categoría', type: 'select', options: CATS }, { id: 'kind', label: 'Clasificación', type: 'select', options: [['opex', 'Operativo'], ['capex', 'Inversión de capital'], ['financiero', 'Obligación financiera'], ['corporativo', 'Corporativo MY CAPITAL']] },
@@ -294,7 +296,7 @@
   U.act('bkSample', () => buildPreview(window.SAMPLE_CSV(), 'estado-ejemplo.csv', null));
   U.act('bkCancel', () => { preview = null; U.render(); });
   U.act('bkImport', async () => {
-    requireInternal(); const pv = preview; let assetId = null;
+    U.requireOperate(); const pv = preview; let assetId = null;
     const assets = window.claude && (await window.claude.use('assets').catch(() => null)); if (pv.file && assets) try { assetId = (await assets.upload(pv.file)).id; } catch (e) { console.warn(e); }
     const imp = await Store.put('imports', { at: new Date().toISOString(), filename: pv.filename, account: pv.acc, by: st.userId, assetId, added: 0, dupes: 0 });
     const existing = new Set(Store.all('banktx').map((b) => b.fingerprint)); let added = 0, dupes = 0;
@@ -308,7 +310,7 @@
     await U.log('Importó estado de cuenta', `${pv.filename} · ${added} nuevos · ${dupes} duplicados omitidos`);
     preview = null; U.toast(`Importados ${added}; omitidos ${dupes} ya existentes`); U.render();
   });
-  U.act('assignTx', (el) => { requireInternal(); const b = Store.get('banktx', el.dataset.id); const open = K.openInstallments();
+  U.act('assignTx', (el) => { U.requireOperate(); const b = Store.get('banktx', el.dataset.id); const open = K.openInstallments();
     U.form({ title: 'Asignar movimiento', intro: `<p>${fdate(b.date)} · ${esc(b.desc)} · <b>${U.fmtPlain(b.amountC)}</b>${b.suggestion ? `<br><span class="small mut">Sugerencia: ${esc(b.suggestion)}</span>` : ''}</p>`,
       fields: [{ id: 'type', label: 'Tipo', type: 'select', options: [['aportacion', 'Aportación de inversionista'], ['renta', 'Pago de renta'], ['garantia', 'Depósito en garantía (restringido)'], ['gasto', 'Gasto'], ['otro', 'Otro']] }, { id: 'inv', label: 'Inversionista (si es aportación)', type: 'select', options: [['', '—'], ...Store.all('investors').map((i) => [i.id, i.name])] }, { id: 'note', label: 'Nota', full: true }],
       onSubmit: async (v) => {
@@ -346,11 +348,11 @@
       ${[['rents', 'Rentas y mantenimiento cobrados', rents], ['guarantee', 'Depósitos de garantía recibidos', 0], ['expenses', 'Gastos pagados', exp], ['bankEnd', 'Saldo bancario final (del estado de cuenta)', rents - exp], ['reserve', 'Reserva aprobada', Math.round(rents * 0.04)], ['taxes', 'Impuestos por pagar', 0]].map(([k, l, d]) => `<label class="fl"><span>${l}</span><input class="inp" type="number" step="0.01" id="cl_${k}" value="${(d / 100).toFixed(2)}"></label>`).join('')}
       <div class="grid g2 small">${STEPS.map((s, i) => `<label class="row" style="gap:6px"><input type="checkbox" id="ck${i}"> ${s}</label>`).join('')}</div>
       ${v.ok ? '' : `<div class="pend" style="border-color:var(--bad)">${esc(v.reason)}</div>`}
-      <button class="btn pri" type="submit">Calcular y preparar</button></form></div>
+      ${U.canOperate() ? '<button class="btn pri" type="submit">Calcular y preparar</button>' : '<div class="pend">El cierre lo prepara un director.</div>'}</form></div>
       <div class="card"><h3>Derechos económicos vigentes</h3>${U.table([{ h: 'Titular', f: (r) => esc(U.invName(r.investorId)) }, { h: 'Derecho', n: 1, f: (r) => pct(r.econPct, 4) }], rights)}<p class="small mut">${own ? `Participación propia de MY CAPITAL: ${pct(own, 2)} (explicada). ` : ''}Suma identificada: ${pct(v.totalPct, 4)}.</p></div></div>`;
   }
   U.views.cierre.bind = () => { const f = document.getElementById('clf'); if (!f) return; f.addEventListener('submit', async (e) => {
-    e.preventDefault(); try { requireInternal();
+    e.preventDefault(); try { U.requireOperate();
       const val = (k) => C(+document.getElementById('cl_' + k).value || 0); const p = Store.get('projects', cProj);
       const checks = STEPS.map((_, i) => document.getElementById('ck' + i).checked); if (checks.some((c) => !c)) throw new Error('Completa todos los pasos de la lista antes de preparar el cierre');
       const rights = MC.economicRights(p, Store.all('holdings'), cPer + '-28'); const own = (p.ownUnits || 0) * (100 / p.totalUnits);
@@ -372,17 +374,17 @@
         ${calc.map(([l, v], k) => `<div style="${k === 0 ? 'border-top:2px solid var(--line)' : ''}"><span>${esc(l)}</span><b>${fmt(v, 1)}</b></div>`).join('')}
         <div style="border-top:2px solid var(--ink)"><span><b>Flujo disponible para distribuir</b></span><b style="color:var(--gold2)">${fmt(cl.distributableC, 1)}</b></div></div>
       <div class="list mt small"><div><span>Preparó</span><b>${esc(U.userName(cl.preparedBy))}</b></div><div><span>Autorizó</span><b>${esc(U.userName(cl.approvedBy))}</b></div><div><span>Pagado a inversionistas</span><b>${fmt(totPaid)}</b></div><div><span>Saldo bancario restante estimado</span><b>${fmt(cl.bankEndC - totPaid)}</b></div></div>
-      ${cl.status === 'Pendiente de autorización' ? `<div class="row mt">${canAp.ok ? `<button class="btn gold" data-act="approveCl" data-id="${esc(cl.id)}">Autorizar distribución</button><button class="btn ghost" data-act="rejectCl" data-id="${esc(cl.id)}">Rechazar</button>` : `<div class="pend">${esc(canAp.reason)}. Cambia a otro usuario autorizado (por ejemplo, Joseph o Jaime) para aprobar.</div>`}</div>` : ''}
+      ${cl.status === 'Pendiente de autorización' ? `<div class="row mt">${!U.canOperate() ? '<div class="pend">Pendiente de que lo autorice un director.</div>' : canAp.ok ? `<button class="btn gold" data-act="approveCl" data-id="${esc(cl.id)}">Autorizar distribución</button><button class="btn ghost" data-act="rejectCl" data-id="${esc(cl.id)}">Rechazar</button>` : `<div class="pend">${esc(canAp.reason)}. Cambia a otro usuario autorizado (por ejemplo, Joseph o Jaime) para aprobar.</div>`}</div>` : ''}
       <p class="small mut">El cierre financiero del inmueble está separado del estado de pago de las distribuciones: calcular o autorizar no significa pagado.</p></div>
       <div class="card"><h3>Distribución por inversionista <button class="btn sm" data-act="payInstr" data-id="${esc(cl.id)}" ${cl.status === 'Autorizado' ? '' : 'disabled'}>Instrucciones de pago</button></h3>${U.table([{ h: 'Titular', f: (l) => esc(U.invName(l.investorId)) + (l.revalidate ? `<div class="small" style="color:var(--warn)">Revalidar: ${esc(l.revalidate)}</div>` : '') }, { h: 'Derecho', n: 1, f: (l) => pct(l.econPct, 2) }, { h: 'Aprobada', n: 1, f: (l) => fmt(l.netC, 1) }, { h: 'Recibida', n: 1, f: (l) => fmt(MC.distPaymentStatus(l).paidC, 1) }, { h: 'Pendiente', n: 1, f: (l) => fmt(MC.distPaymentStatus(l).pendingC, 1) }, { h: 'Estado', f: (l) => tag(MC.distPaymentStatus(l).status) },
         { h: '', f: (l) => l.approval === 'Aprobada' && MC.distPaymentStatus(l).pendingC > 0 ? `<button class="btn sm" data-act="payDist" data-id="${esc(l.id)}">Registrar pago</button>` : '' }], lines, { cls: 'scroll' })}</div></div>`;
   }
-  U.act('approveCl', async (el) => { requireInternal(); const cl = Store.get('closings', el.dataset.id); const chk = MC.canApprove(cl, st.userId); if (!chk.ok) throw new Error(chk.reason);
+  U.act('approveCl', async (el) => { U.requireOperate(); const cl = Store.get('closings', el.dataset.id); const chk = MC.canApprove(cl, st.userId); if (!chk.ok) throw new Error(chk.reason);
     cl.status = 'Autorizado'; cl.approvedBy = st.userId; cl.approvedAt = new Date().toISOString(); await Store.put('closings', cl);
     for (const l of Store.where('distlines', (l) => l.closingId === cl.id)) { l.approval = 'Aprobada'; l.revalidate = null; await Store.put('distlines', l, { silent: true }); }
     await U.log('Autorizó cierre (segunda firma)', `${U.projName(cl.projectId)} · ${cl.period} · ${U.fmtPlain(cl.distributableC)}`); U.toast('Distribución autorizada. Aún no está pagada.'); U.render(); });
   U.act('rejectCl', async (el) => { const cl = Store.get('closings', el.dataset.id); cl.status = 'Rechazado'; await Store.put('closings', cl); for (const l of Store.where('distlines', (l) => l.closingId === cl.id)) { l.approval = 'Rechazada'; await Store.put('distlines', l, { silent: true }); } await U.log('Rechazó cierre', cl.id); U.render(); });
-  U.act('payDist', (el) => { requireInternal(); const l = Store.get('distlines', el.dataset.id); const s = MC.distPaymentStatus(l);
+  U.act('payDist', (el) => { U.requireOperate(); const l = Store.get('distlines', el.dataset.id); const s = MC.distPaymentStatus(l);
     U.form({ title: 'Registrar pago efectivamente realizado', intro: `<p>${esc(U.invName(l.investorId))} · Aprobada ${U.fmtPlain(s.approvedC)} · Pendiente <b>${U.fmtPlain(s.pendingC)}</b></p><p class="small mut">La app no ejecuta transferencias: solo registra pagos ya realizados en el banco.</p>`, fields: [{ id: 'amount', label: 'Importe pagado', type: 'number', step: '0.01', value: s.pendingC / 100, required: true }, { id: 'date', label: 'Fecha', type: 'date', value: MC.today(), required: true }, { id: 'ref', label: 'Referencia SPEI', required: true }],
       onSubmit: async (v) => { if (C(v.amount) > s.pendingC) throw new Error('El pago excede el saldo pendiente'); l.payments = [...(l.payments || []), { date: v.date, amountC: C(v.amount), ref: v.ref, by: st.userId }]; await Store.put('distlines', l); await U.log('Registró pago de distribución', `${U.invName(l.investorId)} · ${U.fmtPlain(C(v.amount))} · ${v.ref}`); U.toast(`Pago registrado. Pendiente: ${U.fmtPlain(MC.distPaymentStatus(l).pendingC)}`); } }); });
   U.act('payInstr', async (el) => { const lines = Store.where('distlines', (l) => l.closingId === el.dataset.id && l.approval === 'Aprobada');
@@ -429,8 +431,8 @@
       }).join('') || '<div class="card empty">Sin oportunidades</div>';
     },
   });
-  U.act('toggleOpp', async (el) => { const o = Store.get('opps', el.dataset.id); o.status = o.status === 'Publicada' ? 'Pausada' : 'Publicada'; await Store.put('opps', o); await U.log('Oportunidad ' + o.status.toLowerCase(), o.name); });
-  U.act('newOpp', () => U.form({ title: 'Publicar oportunidad', fields: [{ id: 'pid', label: 'Proyecto', type: 'select', options: Store.all('projects').map((p) => [p.id, p.name]) }, { id: 'headline', label: 'Frase principal', required: true, full: true }, { id: 'yield', label: 'Rendimiento proyectado (%)', type: 'number', step: '0.1', required: true }, { id: 'rent', label: 'Renta mensual', type: 'number' }, { id: 'exp', label: 'Gastos mensuales', type: 'number' },
+  U.act('toggleOpp', async (el) => { U.requireOperate(); const o = Store.get('opps', el.dataset.id); o.status = o.status === 'Publicada' ? 'Pausada' : 'Publicada'; await Store.put('opps', o); await U.log('Oportunidad ' + o.status.toLowerCase(), o.name); });
+  U.act('newOpp', () => U.requireOperate() || U.form({ title: 'Publicar oportunidad', fields: [{ id: 'pid', label: 'Proyecto', type: 'select', options: Store.all('projects').map((p) => [p.id, p.name]) }, { id: 'headline', label: 'Frase principal', required: true, full: true }, { id: 'yield', label: 'Rendimiento proyectado (%)', type: 'number', step: '0.1', required: true }, { id: 'rent', label: 'Renta mensual', type: 'number' }, { id: 'exp', label: 'Gastos mensuales', type: 'number' },
     { id: 'aud', label: 'Audiencia', type: 'select', options: [['todos', 'Todos los inversionistas autorizados'], ['sel', 'Solo socios (ejemplo de perfil)']] }, { id: 'schedule', label: 'Calendario de aportaciones', full: true }, { id: 'risks', label: 'Riesgos (uno por línea)', type: 'textarea', full: true }],
     onSubmit: async (v) => { const p = Store.get('projects', v.pid); await Store.put('opps', { id: 'o_' + p.id.replace(/^p_/, '') + '_' + Date.now().toString(36), projectId: p.id, name: p.name, status: 'Publicada', audience: v.aud === 'todos' ? 'todos' : 'sel', audienceIds: v.aud === 'sel' ? Store.where('investors', (i) => i.partner).map((i) => i.id) : [], headline: v.headline, priceC: p.acquisitionC, totalInvestmentC: p.acquisitionC + MC.sum(Object.values(p.acqCosts || {})), monthlyRentC: C(v.rent || 0), expensesMonthlyC: C(v.exp || 0), projectedYieldPct: v.yield, rentStartLabel: fdate(p.rentStart), risks: (v.risks || '').split('\n').filter(Boolean), schedule: v.schedule, publishedAt: MC.today() });
       await U.log('Publicó oportunidad', p.name); U.toast('Oportunidad publicada'); } }));

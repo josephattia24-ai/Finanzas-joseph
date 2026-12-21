@@ -118,7 +118,9 @@ const docRef = (col, id) => ({
   set: async (data) => { const { error } = await sb.from('docs').upsert({ col, id, data }); if (error) throw err(error); local(col, id, data); },
   delete: async () => { const { error } = await sb.from('docs').delete().eq('col', col).eq('id', id); if (error) throw err(error); local(col, id, undefined); },
 });
-const db = { collection: (c) => makeQuery(c), doc: (path) => { const i = path.indexOf('/'); return docRef(path.slice(0, i), path.slice(i + 1)); } };
+const bulk = async (col, rows) => { for (let i = 0; i < rows.length; i += 400) { const chunk = rows.slice(i, i + 400).map((r) => ({ col, id: r.id, data: r })); const { error } = await sb.from('docs').upsert(chunk); if (error) throw err(error); chunk.forEach((x) => local(col, x.id, x.data)); } };
+const bulkDelete = async (col) => { const { error } = await sb.from('docs').delete().eq('col', col); if (error) throw err(error); if (cache.has(col)) cache.get(col).clear(); };
+const db = { bulk, bulkDelete, collection: (c) => makeQuery(c), doc: (path) => { const i = path.indexOf('/'); return docRef(path.slice(0, i), path.slice(i + 1)); } };
 
 /* ---------------- archivos privados ---------------- */
 const assets = {

@@ -26,45 +26,174 @@
       return `<section class="hero"><div><div class="hi">Activos bajo administración</div><div class="big">${mm(aum)}</div><div class="mut">${ps.length} proyectos · ${pendingVal ? `${pendingVal} a costo (pendientes de valuación)` : 'todos valuados'} · Meta inicial ${mm(goal)}</div>
         <div class="bar mt" style="background:#ffffff20"><i style="width:${Math.min(100, (aum / goal) * 100)}%"></i></div><div class="mut small" style="margin-top:6px">${pct((aum / goal) * 100, 1)} de la meta de $500 M</div></div>
         <div class="pills"><div class="pill"><span class="mut small">Capital levantado</span><b>${mm(raised)}</b></div><div class="pill"><span class="mut small">Capital recibido</span><b>${mm(received)}</b></div><div class="pill"><span class="mut small">Inversionistas</span><b>${invs.size}</b></div><div class="pill"><span class="mut small">Ticket promedio</span><b>${fmt(tickets.length ? Math.round(MC.sum(tickets) / tickets.length) : 0)}</b></div></div></section>
+      <div class="row mb" style="margin-top:4px;flex-wrap:nowrap"><h2 style="font:600 clamp(20px,5.4vw,24px) var(--serif)">Pendientes por director</h2><span class="sp"></span><button class="btn sm" data-go="pendientes">Ver todo</button><button class="btn sm pri" data-act="editTask">Nuevo</button></div>
+      <div class="mb">${pendBoard(true)}</div>
+      <h2 style="font:600 24px var(--serif);margin:8px 0 12px">Indicadores</h2>
       <div class="grid g4 mb">${U.kpi('Rentas anualizadas', mm(rents))}${U.kpi('Utilidad neta MY CAPITAL', mm(corp.netC), 'Acumulada, sin duplicar intercompañía')}${U.kpi('Alertas abiertas', String(alerts.length), `${alerts.filter((a) => a.lvl === 'bad').length} críticas`)}${U.kpi('Prospectos activos', String(Store.where('crm', (c) => !['Sin interés actualmente', 'Inversionista activo', 'Formalizado'].includes(c.status)).length), mm(MC.sum(Store.all('crm'), (c) => c.capacityC)) + ' de capacidad')}</div>
       <div class="grid g2 mb"><div class="card"><h3>Capital levantado (24 meses)</h3>${U.lineChart([{ name: 'Capital comprometido acumulado', color: '#B6824B', pts: ser }])}</div>
         <div class="card"><h3>Concentración de riesgos · inquilinos</h3>${U.bars(tenants.slice(0, 6).map((x) => ({ label: x.t, valueHtml: pct((x.r / totR) * 100), pct: (x.r / totR) * 100 * 2, color: (x.r / totR) > 0.25 ? 'var(--bad)' : '' })))}<p class="small mut">Barra al doble de escala; en rojo, inquilinos con más de 25% de la renta total del portafolio.</p></div></div>
       <div class="grid g2"><div class="card"><h3>Proyectos por etapa</h3>${U.table([{ h: 'Proyecto', f: (p) => `<b>${esc(p.name)}</b><div class="small mut">${esc(p.city)}</div>` }, { h: 'Etapa', f: (p) => tag(p.status) }, { h: 'Inversión', n: 1, f: (p) => mm(p.acquisitionC) }, { h: 'Ocupación', n: 1, f: (p) => pct(K.rentRoll(p.id).physicalOcc, 0) }], ps.map((p) => ({ ...p, _id: p.id })), { click: 'openProj' })}</div>
-        <div class="card"><h3>Lo que requiere tu atención</h3><div class="list">${alerts.filter((a) => a.lvl === 'bad').concat(alerts.filter((a) => a.lvl !== 'bad')).slice(0, 8).map((a) => `<div><span>${esc(a.text)}</span><button class="btn sm ghost" data-go="${a.go}">Ir</button></div>`).join('') || '<div class="mut">Todo en orden</div>'}</div></div></div>`;
+        <div class="card"><h3>Plazas en proceso <button class="btn sm ghost" data-go="adquisiciones">Ver plazas</button></h3>${U.table([{ h: 'Plaza', f: (p) => `<b>${esc(p.name)}</b><div class="small mut">${esc(p.owner || '')}</div>` }, { h: 'Estado', f: (p) => esc(p.status) }, { h: 'CAP', n: 1, f: (p) => (+(p.inputs || {}).price ? pct(MC.deal(p.inputs).capRate, 2) : '—') }], Store.where('prospects', (p) => !['Bateada', 'Comprada'].includes(p.status)).sort((a, b) => a.name.localeCompare(b.name, 'es')).map((p) => ({ ...p, _id: p.id })), { click: 'openProspect', empty: 'Sin plazas en proceso' })}</div></div>`;
     },
   });
 
-  /* ---------- Análisis de adquisiciones ---------- */
-  const PRESETS = {
-    vitant: { name: 'Plaza Vitant Santa Lucía (ref. histórica oct-2026)', price: 145770299.8, acqCostsPct: 0, capex: 0, monthlyRent: 1296523.88, vacancyPct: 0, opexMonthly: 1296523.88 - 145770299.8 * 0.1002 / 12, debt: 0, ratePct: 11, amortYears: 15, holdYears: 10, exitCapPct: 10, rentGrowthPct: 4, saleCostsPct: 2, topTenantPct: 74.09, note: 'Inversión total y CAP 10.02% del documento; gastos implícitos derivados del CAP. Renta = base + mantenimiento antes de IVA.' },
-    toscana: { name: 'Plaza Toscana, Querétaro (ref. histórica)', price: 97000000, acqCostsPct: 0, capex: 0, monthlyRent: 97000000 * 0.1023 / 12, vacancyPct: 0, opexMonthly: 0, debt: 0, ratePct: 11, amortYears: 15, holdYears: 10, exitCapPct: 10.23 / 1.0, rentGrowthPct: 4, saleCostsPct: 0, topTenantPct: 30, note: 'CAP inicial 10.23% y plusvalía 4% anual. Venta estimada año 10 en el documento: $143.6 M. Promedio simple publicado 15.53% (15.54% con cifras redondeadas): NO es TIR.' },
-    jac: { name: 'Agencia JAC Córdoba (ref. histórica)', price: 42000000, acqCostsPct: (2300000 / 42000000) * 100, capex: 1500000, monthlyRent: 339000, vacancyPct: 0, opexMonthly: 339000 * 0.03, debt: 0, ratePct: 11, amortYears: 15, holdYears: 10, exitCapPct: 9.5, rentGrowthPct: 4, saleCostsPct: 2, topTenantPct: 100, note: 'Inversión total $45.8 M (IVA de adquisición aprox. $1.5 M tratado como capex temporal). Contrato 10 años forzosos, INPC. Flujo sin IVA, administración 3%.' },
+
+  /* ---------- Pendientes por director ---------- */
+  const AREA_ORDER = ['capital', 'adquisiciones', 'legal', 'operacion'];
+  const areasCfg = () => (Store.get('settings', 'general') || {}).areas || { capital: { label: 'Captación de capital', owner: '' }, adquisiciones: { label: 'Búsqueda y negociación de plazas', owner: '' }, legal: { label: 'Legal y due diligence', owner: '' }, operacion: { label: 'Operación y administración', owner: '' } };
+  const firstName = (s) => String(s || '').trim().split(' ')[0].toLowerCase();
+  const myArea = () => { const n = firstName(U.me().name.replace(/\s*\(demo\)/, '')); const a = areasCfg(); if (st.role === 'asistente') return 'operacion'; return AREA_ORDER.find((k) => firstName((a[k] || {}).owner) === n) || null; };
+  let pendFilter = 'mine';
+  const pendBoard = (compact) => {
+    const a = areasCfg(); const alerts = K.alerts(); const tasks = Store.where('tasks', (t) => t.status !== 'Hecha');
+    const mine = myArea();
+    const col = (k) => { const ar = a[k] || { label: k, owner: '' };
+      const al = alerts.filter((x) => x.area === k), tk = tasks.filter((t) => t.area === k).sort((x, y) => (x.due || '9').localeCompare(y.due || '9'));
+      const items = [...tk.map((t) => `<div><span><label class="row" style="gap:8px;align-items:flex-start"><input type="checkbox" data-act="taskDone" data-id="${esc(t.id)}" style="width:20px;height:20px;margin-top:2px"><span>${esc(t.title)}${t.due ? `<div class="small ${t.due < MC.today() ? '' : 'mut'}" style="${t.due < MC.today() ? 'color:var(--bad)' : ''}">${t.due < MC.today() ? 'Venció' : 'Para'} el ${fdate(t.due)}</div>` : ''}</span></label></span><button class="btn sm ghost" data-act="editTask" data-id="${esc(t.id)}">Editar</button></div>`),
+        ...al.slice(0, compact ? 4 : 50).map((x) => `<div><span>${x.lvl === 'bad' ? tag('Vencido').replace(/>[^<]+</, '>Urgente<') : tag('Pendiente').replace(/>[^<]+</, '>Automático<')} ${esc(x.text)}</span><button class="btn sm ghost" data-go="${x.go}">Ir</button></div>`)];
+      return `<div class="card" style="${k === mine ? 'border-color:var(--gold);box-shadow:inset 0 3px 0 var(--gold)' : ''}"><h3><span>${esc(ar.owner || 'Sin responsable')}<div class="small mut" style="font-weight:500">${esc(ar.label)}</div></span><span class="tag ${al.some((x) => x.lvl === 'bad') ? 'bad' : tk.length + al.length ? 'warn' : 'ok'}">${tk.length + al.length}</span></h3><div class="list">${items.join('') || '<div class="mut">Sin pendientes</div>'}</div>${compact && al.length > 4 ? `<button class="btn sm ghost mt" data-go="pendientes">Ver ${al.length - 4} más</button>` : ''}</div>`; };
+    const common = alerts.filter((x) => x.area === 'direccion');
+    const keys = pendFilter === 'mine' && mine && !compact ? [mine] : AREA_ORDER;
+    return `${common.length ? `<div class="pend mb"><b>Para los tres directores:</b> ${common.slice(0, 6).map((x) => `<a href="#${x.go}" data-go="${x.go}">${esc(x.text)}</a>`).join(' · ')}</div>` : ''}<div class="grid g2">${keys.map(col).join('')}</div>`;
   };
-  let acq = { ...PRESETS.jac }, compare = [];
-  U.view('adquisiciones', {
-    title: 'Adquisiciones',
+  U.view('pendientes', {
+    title: 'Pendientes',
     render() {
-      const F = [['price', 'Precio negociado'], ['acqCostsPct', 'Gastos de adquisición (%)'], ['capex', 'Adecuaciones / capex'], ['monthlyRent', 'Renta mensual actual'], ['vacancyPct', 'Vacancia (%)'], ['opexMonthly', 'Gastos operativos mensuales'], ['debt', 'Deuda'], ['ratePct', 'Tasa anual deuda (%)'], ['amortYears', 'Plazo deuda (años)'], ['holdYears', 'Años hasta la venta'], ['exitCapPct', 'CAP de salida (%)'], ['rentGrowthPct', 'Crecimiento de renta (%)'], ['saleCostsPct', 'Costos de venta (%)'], ['topTenantPct', 'Peso del inquilino principal (%)']];
-      return `<div class="row mb"><span class="small mut">Referencias históricas:</span>${Object.entries(PRESETS).map(([k, p]) => `<button class="chip" data-act="acqPreset" data-k="${k}">${esc(p.name.split(' (')[0])}</button>`).join('')}<span class="sp"></span><button class="btn sm" data-act="acqAdd">Agregar a comparativa</button></div>
-      <div class="grid" style="grid-template-columns:minmax(0,320px) minmax(0,1fr)" id="acqGrid"><div class="card"><h3>${esc(acq.name || 'Escenario')}</h3><div class="grid" style="gap:8px">${F.map(([k, l]) => `<label class="fl"><span>${l}</span><input class="inp" type="number" inputmode="decimal" step="any" data-acq="${k}" value="${+(+acq[k]).toFixed(2)}"></label>`).join('')}</div>${acq.note ? `<p class="small mut mt">${esc(acq.note)}</p>` : ''}</div><div id="acqOut"></div></div>
-      <style>@media(max-width:900px){#acqGrid{grid-template-columns:minmax(0,1fr)!important}#acqOut{order:-1}#acqGrid .card>.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}</style>
-      <div class="card mt"><h3>Comparativa <span class="small mut">${compare.length} escenario(s)</span></h3>${compare.length ? U.table([{ h: 'Escenario', f: (c) => esc(c.name) }, { h: 'Inversión', n: 1, f: (c) => mm(C(c.r.totalCost)) }, { h: 'NOI', n: 1, f: (c) => mm(C(c.r.noi)) }, { h: 'CAP', n: 1, f: (c) => pct(c.r.capRate, 2) }, { h: 'Cash on cash', n: 1, f: (c) => pct(c.r.cashOnCash, 2) }, { h: 'TIR', n: 1, f: (c) => pct(c.r.irr, 2) }, { h: 'Múltiplo', n: 1, f: (c) => c.r.multiple.toFixed(2) + 'x' }, { h: 'Recuperación', n: 1, f: (c) => (c.r.payback ? c.r.payback + ' años' : '—') }], compare, { cls: 'scroll' }) : '<p class="mut small">Agrega escenarios para compararlos lado a lado.</p>'}</div>`;
+      const mine = myArea();
+      return `<div class="row mb">${mine ? `<span class="seg"><button data-act="pendF" data-k="mine" class="${pendFilter === 'mine' ? 'on' : ''}">Mis pendientes</button><button data-act="pendF" data-k="all" class="${pendFilter === 'all' ? 'on' : ''}">Todos los directores</button></span>` : ''}<span class="sp"></span><button class="btn pri sm" data-act="editTask">Nuevo pendiente</button></div>
+        ${pendBoard(false)}
+        <p class="small mut mt">Los pendientes automáticos salen solos de la operación (aportaciones vencidas, contratos por vencer, documentos, plazas en due diligence…) y se reparten por área. Los demás los agregas tú y se palomean al terminarlos.</p>`;
     },
-    bind() { document.querySelectorAll('[data-acq]').forEach((el) => el.addEventListener('input', () => { acq[el.dataset.acq] = +el.value; drawAcq(); })); drawAcq(); },
   });
-  U.act('acqPreset', (el) => { acq = { ...PRESETS[el.dataset.k] }; U.render(); });
-  U.act('acqAdd', () => { compare.push({ name: acq.name || 'Escenario ' + (compare.length + 1), r: MC.acquisition(acq) }); U.render(); });
-  function drawAcq() {
-    const r = MC.acquisition(acq); const s = MC.stress(acq); const sens = MC.sensitivity(acq);
-    const yieldRent = r.equity ? (r.noi / r.equity) * 100 : 0;
-    document.getElementById('acqOut').innerHTML = `<div class="grid g4 mb">${U.kpi('NOI anual', fmt(C(r.noi)))}${U.kpi('CAP rate', pct(r.capRate, 2), 'NOI ÷ precio')}${U.kpi('Cash on cash', pct(r.cashOnCash, 2), 'Año 1')}${U.kpi('TIR con fechas', pct(r.irr, 2), `Venta en año ${acq.holdYears}`)}
-      ${U.kpi('Inversión total', fmt(C(r.totalCost)))}${U.kpi('Capital requerido', fmt(C(r.equity)))}${U.kpi('Múltiplo de capital', r.multiple.toFixed(2) + 'x')}${U.kpi('Periodo de recuperación', r.payback ? r.payback + ' años' : 'Después de la venta')}
-      ${U.kpi('Rendimiento por rentas', pct(yieldRent, 2))}${U.kpi('Rendimiento simple incl. venta', pct(r.simpleReturn / Math.max(1, acq.holdYears), 2), 'Promedio anual simple (no TIR)')}${U.kpi('Cobertura de deuda', r.dscr ? r.dscr.toFixed(2) + 'x' : 'Sin deuda')}${U.kpi('Yield on cost', pct(r.yieldOnCost, 2))}</div>
-      <div class="grid g2"><div class="card"><h3>Escenarios de estrés</h3>${U.table([{ h: 'Escenario', f: (x) => esc(x.name) }, { h: 'NOI', n: 1, f: (x) => mm(C(x.noi)) }, { h: 'Cash on cash', n: 1, f: (x) => pct(x.cashOnCash, 2) }, { h: 'TIR', n: 1, f: (x) => pct(x.irr, 2) }], s)}</div>
-      <div class="card"><h3>Sensibilidad · cash on cash</h3><div class="scroll"><table><thead><tr><th>Vacancia \\ Renta</th>${[-15, -5, 0, 5].map((x) => `<th class="n">${x > 0 ? '+' : ''}${x}%</th>`).join('')}</tr></thead><tbody>${[0, 5, 10, 20].map((v, i) => `<tr><td>${v}%</td>${sens[i].map((c) => `<td class="n" style="color:${c < 8 ? 'var(--bad)' : c >= 10 ? 'var(--ok)' : 'inherit'}">${pct(c, 1)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
-      <p class="small mut">Seis meses sin el inquilino principal = ${fmt(C(acq.monthlyRent * (acq.topTenantPct / 100) * 6))} de renta ausente (demás condiciones constantes).</p>
-      ${U.pending('Agotamiento del IVA a favor', 'requiere el saldo fiscal real y el calendario de acreditamiento; se modelará con el contador.')}</div></div>`;
+  U.act('pendF', (el) => { pendFilter = el.dataset.k; U.render(); });
+  U.act('taskDone', async (el) => { const t = Store.get('tasks', el.dataset.id); t.status = 'Hecha'; t.doneBy = st.userId; t.doneAt = new Date().toISOString(); await Store.put('tasks', t); await U.log('Pendiente terminado', t.title); U.toast('Pendiente terminado'); });
+  U.act('editTask', (el) => {
+    const t = el.dataset.id ? Store.get('tasks', el.dataset.id) : { status: 'Pendiente', area: myArea() || 'capital' }; const a = areasCfg();
+    U.form({ title: el.dataset.id ? 'Editar pendiente' : 'Nuevo pendiente', fields: [{ id: 'title', label: '¿Qué hay que hacer?', value: t.title, required: true, full: true },
+      { id: 'area', label: 'Área / responsable', type: 'select', options: AREA_ORDER.map((k) => [k, `${(a[k] || {}).owner || ''} · ${(a[k] || {}).label || k}`]), value: t.area }, { id: 'due', label: 'Fecha límite', type: 'date', value: t.due || '' },
+      { id: 'status', label: 'Estado', type: 'select', options: ['Pendiente', 'En proceso', 'Hecha'], value: t.status }, { id: 'notes', label: 'Notas', type: 'textarea', value: t.notes || '', full: true }],
+      onSubmit: async (v) => { Object.assign(t, v, { owner: (a[v.area] || {}).owner || '' }); if (!t.created) t.created = MC.today(); await Store.put('tasks', t); await U.log(el.dataset.id ? 'Editó pendiente' : 'Nuevo pendiente', `${t.title} → ${t.owner}`); } });
+  });
+
+  /* ---------- Adquisiciones: plazas por estado + análisis ---------- */
+  const PSTAT = ['Prospecto', 'En análisis', 'En negociación', 'Due diligence', 'Firmada', 'Comprada', 'Bateada'];
+  const PGROUPS = [['adq', 'Adquisiciones', ['Firmada', 'Comprada']], ['proc', 'En proceso', ['En análisis', 'En negociación', 'Due diligence']], ['pros', 'Prospectos', ['Prospecto']], ['bat', 'Bateadas', ['Bateada']], ['comp', 'Comparar', null]];
+  const ACQ_ROWS = ['ISAI', 'Notaría', 'Abogados', 'Comisión de intermediación', 'IVA de la compra', 'Otros gastos de adquisición'];
+  let pTab = 'adq', pQ = '';
+  const money0 = (v) => (v == null || v === '' || isNaN(v) ? '' : (+v).toLocaleString('es-MX', { maximumFractionDigits: 2 }));
+  const pnum = (s) => { const v = parseFloat(String(s).replace(/[^0-9.\-]/g, '')); return isNaN(v) ? 0 : v; };
+  const pesos = (v, dec) => (v == null || !isFinite(v) ? '—' : fmt(Math.round(v * 100), dec));
+  const dealOf = (p) => MC.deal(p.inputs || {});
+  const pCard = (p) => { const d = dealOf(p); const has = +(p.inputs || {}).price > 0;
+    return `<article class="pcard" data-go="adquisiciones" data-p="${esc(p.id)}" tabindex="0" style="cursor:pointer"><div class="b">
+      <div class="row"><b style="font-size:16px">${esc(p.name)}</b><span class="sp"></span>${tag(p.status === 'Bateada' ? 'Rechazada' : ['Firmada', 'Comprada'].includes(p.status) ? 'Formalizado' : p.status === 'Prospecto' ? 'Nuevo' : 'En proceso').replace(/>[^<]+</, `>${esc(p.status)}<`)}</div>
+      <div class="small mut">${esc(p.city || '')}${p.type ? ' · ' + esc(p.type) : ''} · ${esc(p.owner || '')}</div>
+      ${p.status === 'Bateada' ? `<p class="small" style="margin:8px 0 0"><b>Por qué la bateamos:</b> ${esc(p.reason || 'Sin motivo registrado')}</p>` : ''}
+      ${has ? `<div class="grid g4 small mt" style="gap:8px"><div><div class="mut">Precio</div><b>${mm(Math.round(d.price * 100))}</b></div><div><div class="mut">CAP</div><b>${pct(d.capRate, 2)}</b></div><div><div class="mut">Cash on cash</div><b>${pct(d.cashOnCash, 2)}</b></div><div><div class="mut">TIR</div><b>${pct(d.irr, 1)}</b></div></div>` : '<p class="small mut" style="margin:8px 0 0">Sin precio capturado todavía</p>'}
+    </div></article>`; };
+  U.view('adquisiciones', {
+    title: (id) => (id && Store.get('prospects', id) ? Store.get('prospects', id).name : 'Adquisiciones'),
+    render(id) {
+      if (id) return pDetail(id);
+      const all = Store.all('prospects').sort((a, b) => a.name.localeCompare(b.name, 'es'));
+      const q = pQ.toLowerCase(); const flt = all.filter((p) => !q || (p.name + ' ' + (p.city || '') + ' ' + (p.alias || '')).toLowerCase().includes(q));
+      const g = PGROUPS.find((x) => x[0] === pTab);
+      const tabs = `<div class="tabs">${PGROUPS.map(([k, l, st2]) => `<button data-act="pTab" data-k="${k}" class="${pTab === k ? 'on' : ''}">${l}${st2 ? ` <span class="mut">${all.filter((p) => st2.includes(p.status)).length}</span>` : ''}</button>`).join('')}</div>`;
+      let body;
+      if (pTab === 'comp') {
+        const rows = flt.filter((p) => p.status !== 'Bateada' && +(p.inputs || {}).price > 0).map((p) => ({ ...p, d: dealOf(p), _id: p.id }));
+        body = U.table([{ h: 'Plaza', f: (p) => `<b>${esc(p.name)}</b><div class="small mut">${esc(p.status)}</div>` }, { h: 'Inversión total', n: 1, f: (p) => mm(Math.round(p.d.total * 100)) }, { h: 'NOI anual', n: 1, f: (p) => mm(Math.round(p.d.noi * 100)) }, { h: 'CAP', n: 1, f: (p) => pct(p.d.capRate, 2) }, { h: 'Cash on cash', n: 1, f: (p) => pct(p.d.cashOnCash, 2) }, { h: 'TIR', n: 1, f: (p) => pct(p.d.irr, 1) }, { h: 'Capital requerido', n: 1, f: (p) => mm(Math.round(p.d.equity * 100)) }], rows, { cls: 'scroll', click: 'openProspect', empty: 'Captura el precio de al menos una plaza para comparar' });
+        body = `<div class="card">${body}</div>`;
+      } else {
+        const list = flt.filter((p) => g[2].includes(p.status));
+        body = list.length ? `<div class="grid g2">${list.map(pCard).join('')}</div>` : `<div class="card empty">${pTab === 'bat' ? 'Ninguna plaza bateada' : 'Sin plazas en esta sección'}</div>`;
+      }
+      return `<div class="row mb"><input class="inp" placeholder="Buscar plaza o ciudad" value="${esc(pQ)}" data-chg="pQ" style="flex:1;min-width:160px;max-width:320px"><span class="sp"></span><button class="btn pri sm" data-act="newProspect">Nueva plaza</button></div>${tabs}${body}`;
+    },
+    bind(id) { if (id) pBind(id); },
+  });
+  U.act('pTab', (el) => { pTab = el.dataset.k; U.render(); });
+  U.act('chg_pQ', (el) => { pQ = el.value; el.blur(); U.render(); });
+  U.act('openProspect', (el) => U.go('adquisiciones', el.dataset.id));
+  U.act('newProspect', () => U.form({ title: 'Nueva plaza', fields: [{ id: 'name', label: 'Nombre de la plaza', required: true, full: true }, { id: 'city', label: 'Ciudad' }, { id: 'type', label: 'Tipo', type: 'select', options: ['Plaza comercial', 'Locales comerciales', 'Inmueble comercial independiente', 'Agencia automotriz', 'Build to suit', 'Otro'] },
+    { id: 'status', label: 'Estado', type: 'select', options: PSTAT.filter((s) => s !== 'Bateada'), value: 'Prospecto' }, { id: 'owner', label: 'Responsable', type: 'select', options: ownerOptions(), value: areaOwner('adquisiciones') }, { id: 'source', label: '¿Quién la trajo? (broker, contacto)', full: true }],
+    onSubmit: async (v) => { const p = await Store.put('prospects', { ...v, date: MC.today(), reason: '', notes: '', inputs: { holdYears: 10, exitCapPct: 10, rentGrowthPct: 4, saleCostsPct: 2 } }); await U.log('Nueva plaza en análisis', v.name); U.go('adquisiciones', p.id); } }));
+  function areaOwner(k) { const s = Store.get('settings', 'general') || {}; return ((s.areas || {})[k] || {}).owner || ''; }
+  function ownerOptions() { const s = Store.get('settings', 'general') || {}; const names = new Set([...(s.partners || []).map((p) => p.name), ...Object.values(s.areas || {}).map((a) => a.owner)].filter(Boolean)); return [...names]; }
+
+  const F = {
+    compra: [['price', 'Precio de compra', 'm'], ['askPrice', 'Precio que pedían (opcional)', 'm'], ['capex', 'Adecuaciones', 'm'], ['gla', 'Superficie rentable (m²)', 'n']],
+    entradas: [['rentNow', 'Renta mensual actual', 'm'], ['rentPotential', 'Renta mensual potencial (100% rentada)', 'm'], ['leaseUpMonths', 'Meses para rentar lo vacío', 'n'], ['maintIncome', 'Mantenimiento que pagan los inquilinos', 'm'], ['otherIncome', 'Otros ingresos o utilidades del negocio', 'm'], ['ivaCredit', 'IVA a favor de la compra', 'm']],
+    salidas: [['maintCost', 'Mantenimiento', 'm'], ['predial', 'Predial (mensual)', 'm'], ['insurance', 'Seguros (mensual)', 'm'], ['adminPct', 'Administración (% de lo cobrado)', 'p'], ['taxes', 'Impuestos y derechos', 'm'], ['otherCosts', 'Otros gastos', 'm'], ['reservePct', 'Reserva por vacancia o incobrables (% de la renta)', 'p']],
+    deuda: [['debt', 'Deuda (si hay)', 'm'], ['ratePct', 'Tasa anual de la deuda (%)', 'p'], ['amortYears', 'Plazo de la deuda (años)', 'n']],
+    venta: [['holdYears', 'Años hasta la venta', 'n'], ['exitCapPct', 'CAP de salida (%)', 'p'], ['rentGrowthPct', 'Crecimiento anual de la renta (%)', 'p'], ['saleCostsPct', 'Costo de venta (%)', 'p']],
+  };
+  const inp = (x, [k, l, t]) => `<label class="fl"><span>${l}</span><input class="inp ${t === 'm' ? 'money' : ''}" inputmode="decimal" data-pk="${k}" value="${t === 'm' ? money0(x[k]) : (x[k] ?? '')}" ${t === 'm' ? 'placeholder="$0"' : ''}></label>`;
+  function pDetail(id) {
+    const p = Store.get('prospects', id); if (!p) return '<div class="card empty">Plaza no encontrada</div>';
+    const x = p.inputs || {}; const ac = x.acqCosts || {};
+    const sec = (title, inner, note = '') => `<div class="card"><h3>${title}</h3>${note ? `<p class="small mut" style="margin-top:-6px">${note}</p>` : ''}<div class="grid g2" style="gap:10px">${inner}</div></div>`;
+    return `<div class="row mb"><button class="btn sm ghost" data-go="adquisiciones">← Plazas</button><span class="sp"></span><span class="small mut" id="psaved">Se guarda solo</span>
+        ${['Firmada', 'Comprada'].includes(p.status) && !p.projectId && U.canOperate() ? `<button class="btn sm gold" data-act="pToProject" data-id="${esc(id)}">Crear proyecto</button>` : ''}${p.projectId ? `<button class="btn sm" data-go="proyectos" data-p="${esc(p.projectId)}">Ver proyecto</button>` : ''}</div>
+      <div class="card mb"><div class="grid g3" style="gap:10px">
+        <label class="fl" style="grid-column:1/-1"><span>Plaza</span><input class="inp" data-pf="name" value="${esc(p.name)}" style="font:600 20px var(--serif)"></label>
+        <label class="fl"><span>Ciudad</span><input class="inp" data-pf="city" value="${esc(p.city || '')}"></label>
+        <label class="fl"><span>Estado</span><select class="sel" data-pf="status">${PSTAT.map((s) => `<option ${s === p.status ? 'selected' : ''}>${s}</option>`).join('')}</select></label>
+        <label class="fl"><span>Responsable</span><select class="sel" data-pf="owner">${ownerOptions().map((o) => `<option ${o === p.owner ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select></label>
+        <label class="fl" style="grid-column:1/-1"><span>${p.status === 'Bateada' ? '¿Por qué la bateamos?' : ['Firmada', 'Comprada'].includes(p.status) ? '¿Por qué nos la quedamos?' : 'Tesis / motivo'}</span><textarea class="inp" data-pf="reason" style="min-height:60px">${esc(p.reason || '')}</textarea></label>
+        <label class="fl" style="grid-column:1/-1"><span>Notas</span><textarea class="inp" data-pf="notes" style="min-height:60px">${esc(p.notes || '')}</textarea></label></div></div>
+      <div class="grid" style="grid-template-columns:minmax(0,1fr) minmax(0,1.1fr)" id="pGrid">
+        <div class="grid" style="align-content:start">
+          ${sec('1 · Compra', F.compra.map((f) => inp(x, f)).join('') + ACQ_ROWS.map((k) => `<label class="fl"><span>${k}</span><input class="inp money" inputmode="decimal" data-ak="${esc(k)}" value="${money0(ac[k])}" placeholder="$0"></label>`).join(''), 'Gastos de adquisición en monto.')}
+          ${sec('2 · Entradas mensuales', F.entradas.map((f) => inp(x, f)).join('') + `<label class="fl"><span>¿Se cobra IVA en la renta?</span><select class="sel" data-pb="chargeIva"><option value="">No</option><option value="1" ${x.chargeIva ? 'selected' : ''}>Sí, 16%</option></select></label>`, 'La vacancia se calcula sola: renta actual contra renta potencial.')}
+          ${sec('3 · Salidas mensuales', F.salidas.map((f) => inp(x, f)).join('') + `<label class="fl"><span>Administración incluye el IVA cobrado</span><select class="sel" data-pb="adminOnIva"><option value="">No</option><option value="1" ${x.adminOnIva ? 'selected' : ''}>Sí</option></select></label>`)}
+          ${sec('4 · Deuda', inp(x, F.deuda[0]) + `<div id="debtMore" style="display:contents">${F.deuda.slice(1).map((f) => inp(x, f)).join('')}</div>`, 'Tasa y plazo solo aplican si hay deuda.')}
+          ${sec('5 · Venta', F.venta.map((f) => inp(x, f)).join(''))}
+        </div>
+        <div id="pOut" style="align-content:start" class="grid"></div>
+      </div>
+      <style>@media(max-width:1100px){#pGrid{grid-template-columns:minmax(0,1fr)!important}#pOut{order:-1}}</style>
+      ${U.canOperate() ? `<div class="row mt"><span class="sp"></span><button class="btn sm ghost" data-act="pDelete" data-id="${esc(id)}">Eliminar plaza</button></div>` : ''}`;
   }
+  let pTimer = null;
+  function pBind(id) {
+    const p = Store.get('prospects', id); if (!p) return;
+    const x = JSON.parse(JSON.stringify(p.inputs || {})); x.acqCosts = x.acqCosts || {};
+    const save = () => { clearTimeout(pTimer); const el = document.getElementById('psaved'); if (el) el.textContent = 'Guardando…';
+      pTimer = setTimeout(async () => { const cur = Store.get('prospects', id); await Store.put('prospects', { ...cur, ...meta, inputs: x }, { silent: true }); const e2 = document.getElementById('psaved'); if (e2) e2.textContent = 'Guardado'; }, 700); };
+    const meta = {};
+    document.querySelectorAll('[data-pk]').forEach((el) => { el.addEventListener('input', () => { x[el.dataset.pk] = pnum(el.value); draw(); save(); }); if (el.classList.contains('money')) el.addEventListener('blur', () => (el.value = money0(pnum(el.value)) || '')); });
+    document.querySelectorAll('[data-ak]').forEach((el) => { el.addEventListener('input', () => { x.acqCosts[el.dataset.ak] = pnum(el.value); draw(); save(); }); el.addEventListener('blur', () => (el.value = money0(pnum(el.value)) || '')); });
+    document.querySelectorAll('[data-pb]').forEach((el) => el.addEventListener('change', () => { x[el.dataset.pb] = !!el.value; draw(); save(); }));
+    document.querySelectorAll('[data-pf]').forEach((el) => el.addEventListener(el.tagName === 'SELECT' ? 'change' : 'input', () => { meta[el.dataset.pf] = el.value; save(); if (el.dataset.pf === 'status') { setTimeout(() => { el.blur(); U.render(); }, 800); } }));
+    const draw = () => {
+      const d = MC.deal(x); const out = document.getElementById('pOut'); if (!out) return;
+      document.getElementById('debtMore').style.display = +x.debt > 0 ? 'contents' : 'none';
+      const yr = (v) => pesos(v * 12);
+      const stress = [['Base', x], ['Renta −15%', { ...x, rentNow: (x.rentNow || 0) * 0.85, rentPotential: (x.rentPotential || x.rentNow || 0) * 0.85 }], ['Sin el inquilino principal (−40% renta)', { ...x, rentNow: (x.rentNow || 0) * 0.6, rentPotential: (x.rentPotential || x.rentNow || 0) * 0.6 }],
+        ['Gastos +25%', { ...x, maintCost: (x.maintCost || 0) * 1.25, predial: (x.predial || 0) * 1.25, insurance: (x.insurance || 0) * 1.25, otherCosts: (x.otherCosts || 0) * 1.25, taxes: (x.taxes || 0) * 1.25 }], ['Tasa +3 puntos', { ...x, ratePct: (+x.ratePct || 0) + 3 }], ['Venta en el año 5', { ...x, holdYears: 5 }]].map(([n, i]) => [n, MC.deal(i)]);
+      out.innerHTML = `<div class="grid g3">${U.kpi('NOI anual', pesos(d.noi))}${U.kpi('CAP rate', pct(d.capRate, 2), 'NOI ÷ precio de compra')}${U.kpi('Cash on cash', pct(d.cashOnCash, 2), 'Flujo después de deuda ÷ capital')}${U.kpi('TIR con fechas', pct(d.irr, 2), `Venta en el año ${x.holdYears || 10}`)}${U.kpi('Inversión total', pesos(d.total), 'Precio + gastos + adecuaciones')}${U.kpi('Capital requerido', pesos(d.equity), d.debt ? 'Descontando deuda' : 'Sin deuda')}</div>
+        <div class="card"><h3>Entradas y salidas <span class="small mut">Vacancia ${pct(d.vacancyPct, 1)}</span></h3>
+          <div class="list"><div><b>Entradas</b><b class="small mut">Mensual · Anual</b></div>${d.entradas.map(([l, v]) => `<div><span>${esc(l)}</span><span>${pesos(v)} · ${yr(v)}</span></div>`).join('') || '<div class="mut">Captura la renta</div>'}
+          <div><b>Total entradas</b><b>${pesos(d.inM)} · ${yr(d.inM)}</b></div>
+          <div style="margin-top:8px"><b>Salidas</b><span></span></div>${d.salidas.map(([l, v]) => `<div><span>${esc(l)}</span><span>${pesos(v)} · ${yr(v)}</span></div>`).join('') || '<div class="mut">Sin gastos capturados</div>'}
+          <div><b>Total salidas</b><b>${pesos(d.outM)} · ${yr(d.outM)}</b></div>
+          <div style="border-top:2px solid var(--ink)"><b>Flujo neto</b><b style="color:var(--gold2)">${pesos(d.netM)} · ${yr(d.netM)}</b></div>
+          ${d.ivaMonths > 0 ? `<div><span>Flujo mientras dura el IVA a favor (${d.ivaMonths.toFixed(1)} meses)</span><b>${pesos(d.netMWithIvaCredit)}</b></div>` : ''}</div>
+          <p class="small mut">El IVA cobrado se entera al SAT, salvo mientras exista IVA a favor de la compra. El NOI no incluye IVA ni deuda.</p></div>
+        <details class="card"><summary style="cursor:pointer;font-weight:600">Más análisis</summary><div class="grid g3 mt">${U.kpi('CAP estabilizado', pct(d.capRateStab, 2), 'Con la renta potencial')}${U.kpi('Rendimiento sobre costo', pct(d.yieldOnCost, 2))}${U.kpi('Múltiplo de capital', d.multiple.toFixed(2) + 'x')}${U.kpi('Recuperación', d.payback ? d.payback + ' años' : 'Al vender')}${U.kpi('Cobertura de deuda', d.dscr ? d.dscr.toFixed(2) + 'x' : 'Sin deuda')}${U.kpi('Precio por m²', x.gla ? pesos(d.price / x.gla) : '—')}</div>
+          <h3 class="mt">Escenarios</h3>${U.table([{ h: 'Escenario', f: (s) => esc(s[0]) }, { h: 'NOI', n: 1, f: (s) => mm(Math.round(s[1].noi * 100)) }, { h: 'Cash on cash', n: 1, f: (s) => pct(s[1].cashOnCash, 2) }, { h: 'TIR', n: 1, f: (s) => pct(s[1].irr, 1) }], stress)}</details>`;
+    };
+    draw();
+  }
+  U.act('pToProject', async (el) => {
+    U.requireOperate(); const p = Store.get('prospects', el.dataset.id); const x = p.inputs || {}; const d = MC.deal(x);
+    const acqCosts = {}; Object.entries(x.acqCosts || {}).forEach(([k, v]) => { if (+v) acqCosts[k] = C(+v); }); if (+x.capex) acqCosts['Adecuaciones'] = C(+x.capex);
+    const proj = await Store.put('projects', { name: p.name, alias: p.alias || '', type: p.type || 'Plaza comercial', city: p.city || '', address: '', status: p.status === 'Comprada' ? 'En operación' : 'En proceso de adquisición', vehicle: 'Por definir',
+      totalUnits: 100, ownUnits: 0, unitPriceC: Math.round(d.equity), minUnits: 1, gla: +x.gla || 0, acquisitionC: C(d.price), acqCosts, valuations: [], hue: Store.all('projects').length, desc: p.reason || '', budgetOpexC: C((d.outM - d.debtSvcM) * 12), prospectId: p.id });
+    p.projectId = proj.id; await Store.put('prospects', p); await U.log('Plaza convertida en proyecto', p.name); U.toast('Proyecto creado: revisa puntos, precio por punto y vehículo'); U.go('proyectos', proj.id);
+  });
+  U.act('pDelete', async (el) => { U.requireOperate(); const p = Store.get('prospects', el.dataset.id); await Store.del('prospects', p.id); await U.log('Eliminó plaza', p.name); U.go('adquisiciones'); });
 
   /* ---------- Asistente (consulta y análisis; sin facultades para ejecutar operaciones) ---------- */
   let chat = [];
@@ -214,6 +343,7 @@
     const D = [['Operación central (etapa 1)', [['Proyectos, inversionistas, participaciones con candado', 'ok'], ['Calendarios y aportaciones (parciales, múltiples, saldo a favor, devoluciones)', 'ok'], ['Rent roll, alertas 180/90/60/30, INPC con pendiente', 'ok'], ['Gastos con presupuesto vs real e intercompañía', 'ok'], ['Conciliación CSV/Excel con huella antiduplicados', 'ok'], ['Cierre mensual con doble autorización y pagos parciales', 'ok'], ['Estado de cuenta PDF/Excel', 'ok'], ['Documentos con versión, vigencia y revisión', 'ok'], ['Login propio con correo y contraseña, recuperación de contraseña', U.SA() ? 'ok' : 'pend'], ['Permisos validados en el servidor por titular (RLS)', U.SA() ? 'ok' : 'pend'], ['Autenticación multifactor para usuarios internos', 'pend']]],
       ['Experiencia premium (etapa 2)', [['Dashboard patrimonial con gráfica y filtros', 'ok'], ['Simulador de libertad financiera', 'ok'], ['Oportunidades con seguimiento y apartado', 'ok'], ['CRM', 'ok'], ['Portal de socios', 'ok'], ['Análisis de adquisiciones (NOI, CAP, TIR, estrés)', 'ok'], ['Fotografías reales, mapa embebido, noticias de obra', 'pend'], ['Reportes administrativos en PDF', 'pend']]],
       ['Automatización (etapa 3)', [['Asistente de consulta con preguntas del documento', 'ok'], ['Lectura de estados de cuenta en PDF', 'pend'], ['Notificaciones por correo/WhatsApp/push', 'pend'], ['IA con preguntas libres', 'pend']]],
+      ['Dirección', [['Pendientes por director con alertas automáticas por área', 'ok'], ['Plazas en análisis con estados y motivo de rechazo', 'ok'], ['Perfil Asistente con permisos en servidor', 'ok']]],
       ['Expansión (etapa 4)', [['Cesiones con historial', 'ok'], ['Mercado interno, asambleas y votaciones', 'pend'], ['Integraciones bancarias', 'pend']]]];
     return `<div class="card mb"><h3>Arquitectura actual</h3><p>Esta versión corre como aplicación web publicada en Claude con base de datos en la nube y almacenamiento de archivos. El motor financiero (<code>engine.js</code>) es independiente de la interfaz y está listo para migrarse a TypeScript en la arquitectura de producción propuesta (Next.js + PostgreSQL/Supabase con seguridad por fila).</p>
       ${U.SA() ? '<div class="pend mt">Versión propia: GitHub Pages + Supabase. Los permisos se validan en el servidor; la reserva de participaciones es atómica en la base. Antes de invitar inversionistas reales falta: autenticación multifactor para internos y tus decisiones pendientes.</div>' : ''}
@@ -226,7 +356,8 @@
     return `<div class="grid g2"><div class="card"><h3>Socios de MY CAPITAL <button class="btn sm" data-act="editPartners">Editar</button></h3>${U.table([{ h: 'Socio', f: (p) => esc(p.name) }, { h: '%', n: 1, f: (p) => pct(p.pct, 2) }], set.partners, { empty: 'Sin socios configurados' })}</div>
       ${U.SA() ? `<div class="card"><h3>Usuarios con acceso <button class="btn sm" data-act="loadProfiles">Actualizar</button></h3><div id="profList"><p class="small mut">Cargando…</p></div><p class="small mut">Cada persona crea su cuenta desde la pantalla de inicio de sesión ("Crear cuenta"); aquí le asignas sus perfiles. Los permisos se validan en el servidor: un inversionista solo puede leer sus propios registros.</p></div>` : ''}
       <div class="card" style="${U.SA() ? 'display:none' : ''}"><h3>Usuarios y perfiles <button class="btn sm" data-act="addUser">Agregar</button></h3>${U.table([{ h: 'Usuario', f: (u) => esc(u.name) }, { h: 'Perfiles', f: (u) => (u.roles || []).map((r) => U.ROLE_LABEL[r]).join(', ') }, { h: 'Inversionista', f: (u) => esc(u.investorId ? U.invName(u.investorId) : '—') }], Store.all('users'))}<p class="small mut">Moneda: MXN · Idioma: español de México · Zona horaria: America/Mexico_City.</p></div>
-      <div class="card"><h3>Datos</h3><p class="small mut">Base: ${esc(Store.mode)} · ${Store.COLLS.map((c) => Store.all(c).length).reduce((a, b) => a + b, 0)} registros.</p><div class="row"><button class="btn sm" data-act="backup">Descargar respaldo (JSON)</button>${Store.isEmpty() ? '<button class="btn sm gold" data-act="seed">Cargar datos de demostración</button>' : ''}</div></div></div>`; } });
+      <div class="card"><h3>Áreas y responsables <button class="btn sm" data-act="editAreas">Editar</button></h3>${U.table([{ h: 'Área', f: (x) => esc(x[1].label) }, { h: 'Responsable', f: (x) => esc(x[1].owner || '—') }], Object.entries((set.areas || {})))}<p class="small mut">Los pendientes automáticos se reparten según esta tabla.</p></div>
+      <div class="card"><h3>Datos</h3><p class="small mut">Base: ${esc(Store.mode)} · ${Store.COLLS.map((c) => Store.all(c).length).reduce((a, b) => a + b, 0)} registros.</p><div class="row"><button class="btn sm" data-act="backup">Descargar respaldo (JSON)</button>${set.demo && U.has('direccion') ? '<button class="btn sm" data-act="resetDemo">Volver a cargar demostración</button>' : ''}${Store.isEmpty() ? '<button class="btn sm gold" data-act="seed">Cargar datos de demostración</button>' : ''}</div></div></div>`; } });
   U.views.config.bind = () => { if (U.SA()) U.acts.loadProfiles(); };
   U.act('loadProfiles', async () => {
     const el = document.getElementById('profList'); if (!el) return;
@@ -239,23 +370,49 @@
   U.act('editProfile', (el) => {
     const p = (U._profiles || []).find((x) => x.user_id === el.dataset.id); if (!p) return;
     const R = Object.keys(U.ROLE_LABEL);
-    U.form({ title: p.name || p.email, intro: '<p class="small mut">Marca los perfiles de esta persona. Sin perfiles no puede ver nada.</p>', fields: [
+    const PRE = { director: ['direccion', 'admin', 'socio', 'inversionista'], asistente: ['asistente'], inversionista: ['inversionista'], none: [] };
+    const cur = Object.entries(PRE).find(([, r]) => r.length === (p.roles || []).length && r.every((x) => (p.roles || []).includes(x)));
+    U.form({ title: p.name || p.email, intro: '<p class="small mut"><b>Director:</b> ve y autoriza todo. <b>Asistente:</b> captura expedientes, documentos, CRM, gastos, contratos y comprobantes; no autoriza, no concilia ni ve utilidades. <b>Inversionista:</b> solo ve lo suyo.</p>', fields: [
+      { id: 'preset', label: 'Perfil', type: 'select', options: [['director', 'Director (todo)'], ['asistente', 'Asistente'], ['inversionista', 'Inversionista'], ['none', 'Sin acceso'], ['custom', 'Personalizado (abajo)']], value: cur ? cur[0] : 'custom', full: true },
       ...R.map((r) => ({ id: 'r_' + r, label: U.ROLE_LABEL[r], type: 'select', options: [['', 'No'], ['1', 'Sí']], value: (p.roles || []).includes(r) ? '1' : '' })),
       { id: 'name', label: 'Nombre', value: p.name || '' }, { id: 'inv', label: 'Expediente de inversionista', type: 'select', options: [['', '—'], ...Store.all('investors').sort((a, b) => a.name.localeCompare(b.name)).map((i) => [i.id, i.name])], value: p.investor_id || '' }],
       onSubmit: async (v) => {
-        const roles = R.filter((r) => v['r_' + r]);
+        let roles = v.preset !== 'custom' ? PRE[v.preset].slice() : R.filter((r) => v['r_' + r]);
+        if (v.preset === 'director' && !v.inv) roles = roles.filter((r) => r !== 'inversionista');
         if (p.user_id === U.realUser().id && !roles.includes('direccion')) throw new Error('No puedes quitarte el perfil de dirección a ti mismo');
         if (roles.includes('inversionista') && !v.inv) throw new Error('Un inversionista necesita su expediente vinculado');
         await U.SA().setProfile(p.user_id, { roles, name: v.name, investor_id: v.inv || null });
         await U.log('Cambió perfiles de usuario', `${p.email}: ${roles.join(', ') || 'sin acceso'}`); U.toast('Perfiles actualizados'); setTimeout(() => U.acts.loadProfiles(), 300);
       } });
   });
+  U.act('editAreas', () => { const set = Store.get('settings', 'general') || { id: 'general' }; const a = set.areas || {}; const K2 = ['capital', 'adquisiciones', 'legal', 'operacion'];
+    U.form({ title: 'Áreas y responsables', fields: K2.flatMap((k) => [{ id: 'l_' + k, label: 'Área', value: (a[k] || {}).label || k }, { id: 'o_' + k, label: 'Responsable', value: (a[k] || {}).owner || '' }]),
+      onSubmit: async (v) => { set.areas = Object.fromEntries(K2.map((k) => [k, { label: v['l_' + k], owner: v['o_' + k] }])); set.id = 'general'; await Store.put('settings', set); await U.log('Actualizó áreas y responsables', K2.map((k) => v['o_' + k]).join(', ')); } }); });
+  U.act('resetDemo', (el) => U.form({ title: 'Volver a cargar la demostración', intro: '<p>Se borran todos los datos ficticios y se cargan de nuevo completos. Tu usuario y el historial de cambios se conservan.</p>', fields: [{ id: 'ok', label: 'Escribe BORRAR para confirmar', required: true }], submit: 'Volver a cargar', danger: true,
+    onSubmit: async (v) => { if (v.ok.trim().toUpperCase() !== 'BORRAR') throw new Error('Escribe BORRAR para confirmar'); if (!(Store.get('settings', 'general') || {}).demo) throw new Error('Solo se puede en el entorno de demostración');
+      await Store.clearAll(); const D = window.buildSeed(); for (const [c, rows] of Object.entries(D)) await Store.putMany(c, rows); await U.log('Recargó datos de demostración', ''); U.toast('Demostración cargada completa'); U.go('direccion'); } }));
   U.act('backup', () => U.download(`mycapital-respaldo-${MC.today()}.json`, JSON.stringify(Store.exportAll(), null, 1), 'application/json'));
   U.act('editPartners', () => { const set = Store.get('settings', 'general') || { id: 'general', partners: [] };
     U.form({ title: 'Socios y porcentajes', fields: [{ id: 'p', label: 'Un socio por línea: Nombre:porcentaje', type: 'textarea', full: true, value: set.partners.map((p) => `${p.name}:${p.pct}`).join('\n') }],
       onSubmit: async (v) => { const ps = v.p.split('\n').map((l) => l.split(':')).filter((x) => x.length === 2).map(([n, p]) => ({ name: n.trim(), pct: +p })); const tot = MC.sum(ps, (p) => p.pct); if (Math.abs(tot - 100) > 0.001) throw new Error(`Los porcentajes suman ${tot}%, deben sumar 100%`); set.partners = ps; set.id = 'general'; await Store.put('settings', set); await U.log('Actualizó socios', ps.map((p) => p.name + ' ' + p.pct + '%').join(', ')); } }); });
   U.act('addUser', () => U.form({ title: 'Agregar usuario', intro: '<p class="small mut">En esta versión el usuario sirve para atribuir acciones y aplicar perfiles. La invitación por correo y contraseña llegan con la versión de producción.</p>', fields: [{ id: 'name', label: 'Nombre', required: true }, { id: 'roles', label: 'Perfiles (separados por coma)', value: 'admin', help: 'direccion, admin, socio, inversionista, contabilidad, comercial' }, { id: 'inv', label: 'Expediente de inversionista', type: 'select', options: [['', '—'], ...Store.all('investors').map((i) => [i.id, i.name])] }],
     onSubmit: async (v) => { await Store.put('users', { name: v.name, roles: v.roles.split(',').map((s) => s.trim()).filter((r) => U.ROLE_LABEL[r]), investorId: v.inv || null }); await U.log('Alta de usuario', v.name); } }));
+
+
+  /* ---------- Guía de la app ---------- */
+  U.view('guia', { title: 'Guía de la app', noData: true, render() {
+    const S = [
+      ['Tablero de dirección', 'La foto de la empresa en una pantalla: activos administrados, capital levantado contra la meta, inversionistas, rentas, utilidad de MY CAPITAL y, arriba, los pendientes de cada director.'],
+      ['Pendientes', 'Cada director ve lo suyo según su área: Joseph, captación de capital (aportaciones vencidas, apartados, seguimiento a prospectos); Gabriel, búsqueda y negociación de plazas; Benjamín, legal y due diligence (contratos, documentos, plazas en revisión); la asistente, operación (comprobantes, depósitos sin identificar). Los automáticos salen solos; los demás los agregan ustedes y se palomean.'],
+      ['Adquisiciones (plazas)', 'Todas las plazas que estamos viendo, en orden alfabético y por estado: Adquisiciones (firmadas o compradas), En proceso, Prospectos y Bateadas con el motivo. Cada una tiene su análisis: compra, entradas, salidas, deuda y venta, con NOI, CAP, cash on cash, TIR, inversión total y capital requerido. Cuando se firma, "Crear proyecto" la pasa a Proyectos.'],
+      ['Operación', 'Proyectos (participaciones, aportaciones, rent roll, gastos, avalúos), Inversionistas (expedientes), Aportaciones (lo que debe cada quien y depósitos), Rentas y contratos, Gastos, Conciliación bancaria y Cierre mensual con doble autorización.'],
+      ['Comercial', 'CRM de prospectos de inversión, Oportunidades publicadas a inversionistas (quién la vio, quién se interesó, quién apartó) y Solicitudes de atención.'],
+      ['Socios', 'Solo directores: utilidades de MY CAPITAL separadas del dinero de los clientes, cuánto le toca a cada socio y acuerdos con aliados (solo simulación hasta firmarse).'],
+      ['Vista del inversionista', 'Lo que verá cada inversionista: su patrimonio, portafolio, movimientos, documentos, estado de cuenta en PDF y Excel, y simulador. Desde "Ver como" lo revisas con cualquier expediente.'],
+      ['Perfiles', 'Director: ve y autoriza todo. Asistente: captura, pero no autoriza, no concilia ni ve utilidades. Inversionista: solo lo suyo. Los permisos los valida el servidor.'],
+      ['Reglas que la app cuida', 'Quien prepara un cierre o captura un gasto no lo autoriza. Calcular o autorizar no es pagar. Un comprobante no cuenta como pagado hasta conciliarlo. Nunca se apartan más puntos de los disponibles.'],
+    ];
+    return `<div class="grid g2">${S.map(([t2, d]) => `<div class="card"><h3>${esc(t2)}</h3><p style="margin:0">${esc(d)}</p></div>`).join('')}</div>`; } });
 
   U.start();
 })();

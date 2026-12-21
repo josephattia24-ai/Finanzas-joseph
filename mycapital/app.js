@@ -30,7 +30,7 @@
   const savePref = () => { try { localStorage.setItem('mc.prefs', JSON.stringify(pref)); } catch (e) { } };
   const st = { userId: pref.userId || 'u_joseph', role: pref.role || 'direccion', hide: !!pref.hide, theme: pref.theme || '', lang: pref.lang || 'es', viewAs: null, view: '', param: '' };
 
-  const ROLE_LABEL = { direccion: 'Dirección general', admin: 'Administración', socio: 'Socios', inversionista: 'Inversionista', contabilidad: 'Contabilidad y auditoría', comercial: 'Comercial y aliados' };
+  const ROLE_LABEL = { direccion: 'Dirección general', admin: 'Administración', socio: 'Socios', inversionista: 'Inversionista', contabilidad: 'Contabilidad y auditoría', comercial: 'Comercial y aliados', asistente: 'Asistente' };
   const T = { en: { 'Inicio': 'Home', 'Mi portafolio': 'My portfolio', 'Movimientos': 'Transactions', 'Documentos': 'Documents', 'Oportunidades': 'Opportunities', 'Simulador': 'Simulator', 'Asistente': 'Assistant', 'Solicitudes': 'Requests', 'Estado de cuenta': 'Statement',
     'Panel': 'Dashboard', 'Inversionistas': 'Investors', 'Proyectos': 'Projects', 'Aportaciones': 'Contributions', 'Rentas y contratos': 'Leases', 'Gastos': 'Expenses', 'Conciliación': 'Reconciliation', 'Cierre mensual': 'Monthly close', 'CRM comercial': 'CRM', 'Reportes': 'Reports', 'Bitácora': 'Audit log',
     'Tablero de dirección': 'Executive board', 'Adquisiciones': 'Acquisitions', 'Portal de socios': 'Partners', 'Aliados': 'Allies', 'Pruebas del sistema': 'System tests', 'Estado del desarrollo': 'Build status', 'Configuración': 'Settings' } };
@@ -48,7 +48,10 @@
     return Store.get('users', st.userId) || { id: st.userId, name: 'Usuario', roles: ['direccion'] };
   };
   U.has = (...roles) => roles.includes(st.role);
-  U.internal = () => U.has('direccion', 'admin', 'contabilidad');
+  U.internal = () => U.has('direccion', 'admin', 'contabilidad', 'asistente');
+  /* Autorizar, conciliar, apartar y confirmar: solo dirección (el servidor también lo valida) */
+  U.canOperate = () => U.has('direccion', 'admin');
+  U.requireOperate = () => { if (!U.canOperate()) throw new Error('Esta operación la autoriza un director'); };
   U.invName = (id) => (Store.get('investors', id) || {}).name || id;
   U.projName = (id) => (Store.get('projects', id) || {}).name || '—';
   U.userName = (id) => (Store.get('users', id) || {}).name || id || '—';
@@ -152,12 +155,17 @@
   };
   K.alerts = () => {
     const a = []; const today = MC.today();
-    K.openInstallments().filter((r) => r.status === 'Vencido').forEach((r) => a.push({ lvl: 'bad', text: `Aportación vencida · ${r.investorName} · ${U.projName(r.projectId)}`, amt: r.balanceC, go: 'aportaciones' }));
-    Store.all('projects').forEach((p) => K.rentRoll(p.id).alerts.forEach((x) => a.push({ lvl: x.days <= 60 ? 'bad' : 'warn', text: `Contrato vence en ${x.days} días · ${x.tenant} · ${p.name}`, go: 'contratos' })));
-    Store.where('docs', (d) => d.expires && MC.daysBetween(today, d.expires) <= 30).forEach((d) => a.push({ lvl: MC.daysBetween(today, d.expires) < 0 ? 'bad' : 'warn', text: `${d.type} ${MC.daysBetween(today, d.expires) < 0 ? 'vencido' : 'por vencer'} · ${U.invName(d.investorId)}`, go: 'documentos' }));
-    Store.where('payments', (p) => p.status === 'en_revision').forEach((p) => a.push({ lvl: 'warn', text: `Comprobante por revisar · ${U.invName(p.investorId)}`, amt: p.amountC, go: 'aportaciones' }));
-    Store.where('closings', (c) => c.status === 'Pendiente de autorización').forEach((c) => a.push({ lvl: 'warn', text: `Cierre por autorizar · ${U.projName(c.projectId)} · ${fper(c.period)}`, go: 'cierre' }));
-    Store.where('banktx', (b) => b.status === 'Sin identificar').forEach((b) => a.push({ lvl: 'warn', text: `Depósito sin identificar · ${fdate(b.date)}`, amt: b.amountC, go: 'conciliacion' }));
+    K.openInstallments().filter((r) => r.status === 'Vencido').forEach((r) => a.push({ lvl: 'bad', area: 'capital', text: `Aportación vencida · ${r.investorName} · ${U.projName(r.projectId)}`, amt: r.balanceC, go: 'aportaciones' }));
+    Store.all('projects').forEach((p) => K.rentRoll(p.id).alerts.forEach((x) => a.push({ lvl: x.days <= 60 ? 'bad' : 'warn', area: 'legal', text: `Contrato vence en ${x.days} días · ${x.tenant} · ${p.name}`, go: 'contratos' })));
+    Store.where('docs', (d) => d.expires && MC.daysBetween(today, d.expires) <= 30).forEach((d) => a.push({ lvl: MC.daysBetween(today, d.expires) < 0 ? 'bad' : 'warn', area: 'legal', text: `${d.type} ${MC.daysBetween(today, d.expires) < 0 ? 'vencido' : 'por vencer'} · ${U.invName(d.investorId)}`, go: 'documentos' }));
+    Store.where('payments', (p) => p.status === 'en_revision').forEach((p) => a.push({ lvl: 'warn', area: 'operacion', text: `Comprobante por revisar · ${U.invName(p.investorId)}`, amt: p.amountC, go: 'aportaciones' }));
+    Store.where('closings', (c) => c.status === 'Pendiente de autorización').forEach((c) => a.push({ lvl: 'warn', area: 'direccion', text: `Cierre por autorizar · ${U.projName(c.projectId)} · ${fper(c.period)}`, go: 'cierre' }));
+    Store.where('banktx', (b) => b.status === 'Sin identificar').forEach((b) => a.push({ lvl: 'warn', area: 'operacion', text: `Depósito sin identificar · ${fdate(b.date)}`, amt: b.amountC, go: 'conciliacion' }));
+    Store.where('holdings', (h) => h.status === 'reservada').forEach((h) => a.push({ lvl: 'warn', area: 'capital', text: `Apartado por confirmar · ${U.invName(h.investorId)} · ${h.units} pts ${U.projName(h.projectId)}`, go: 'proyectos' }));
+    Store.where('crm', (c) => c.nextFollowUp && c.nextFollowUp <= today && !['Sin interés actualmente', 'Inversionista activo', 'Formalizado'].includes(c.status)).forEach((c) => a.push({ lvl: 'warn', area: 'capital', text: `Seguimiento a prospecto · ${c.name}`, go: 'crm' }));
+    Store.where('prospects', (p) => p.status === 'Due diligence').forEach((p) => a.push({ lvl: 'warn', area: 'legal', text: `Due diligence en curso · ${p.name}`, go: 'adquisiciones' }));
+    Store.where('prospects', (p) => ['Prospecto', 'En análisis', 'En negociación'].includes(p.status) && !(p.inputs && +p.inputs.price)).forEach((p) => a.push({ lvl: 'warn', area: 'adquisiciones', text: `Plaza sin precio para analizar · ${p.name}`, go: 'adquisiciones' }));
+    Store.where('expenses', (e) => !e.approvedBy).forEach((e) => a.push({ lvl: 'warn', area: 'direccion', text: `Gasto por autorizar · ${e.category} · ${U.projName(e.projectId)}`, amt: e.amountC, go: 'gastos' }));
     return a;
   };
 
@@ -236,23 +244,27 @@
   /* ---------- Navegación ---------- */
   const NAV = [
     { g: 'Inversionista', items: [['inicio', 'Inicio', 'home'], ['portafolio', 'Mi portafolio', 'grid'], ['movimientos', 'Movimientos', 'swap'], ['documentos', 'Documentos', 'doc'], ['oportunidades', 'Oportunidades', 'star'], ['simulador', 'Simulador', 'target'], ['estado', 'Estado de cuenta', 'receipt'], ['solicitudes', 'Solicitudes', 'chat'], ['asistente', 'Asistente', 'help']], roles: ['inversionista'] },
-    { g: 'Dirección', items: [['direccion', 'Tablero de dirección', 'chart'], ['adquisiciones', 'Adquisiciones', 'search'], ['asistente', 'Asistente', 'help']], roles: ['direccion'] },
-    { g: 'Operación', items: [['admin', 'Panel', 'home'], ['inversionistas', 'Inversionistas', 'users'], ['proyectos', 'Proyectos', 'building'], ['aportaciones', 'Aportaciones', 'coins'], ['contratos', 'Rentas y contratos', 'key'], ['gastos', 'Gastos', 'receipt'], ['conciliacion', 'Conciliación', 'bank'], ['cierre', 'Cierre mensual', 'check']], roles: ['direccion', 'admin'] },
-    { g: 'Comercial', items: [['crm', 'CRM comercial', 'users'], ['opsadmin', 'Oportunidades', 'star'], ['solicitudes', 'Solicitudes', 'chat']], roles: ['direccion', 'admin', 'comercial'] },
+    { g: 'Dirección', items: [['direccion', 'Tablero de dirección', 'chart'], ['pendientes', 'Pendientes', 'check'], ['adquisiciones', 'Adquisiciones', 'search'], ['asistente', 'Asistente', 'help']], roles: ['direccion'] },
+    { g: 'Mi trabajo', items: [['pendientes', 'Pendientes', 'check'], ['adquisiciones', 'Plazas', 'search']], roles: ['asistente'] },
+    { g: 'Operación', items: [['admin', 'Panel', 'home'], ['inversionistas', 'Inversionistas', 'users'], ['proyectos', 'Proyectos', 'building'], ['aportaciones', 'Aportaciones', 'coins'], ['contratos', 'Rentas y contratos', 'key'], ['gastos', 'Gastos', 'receipt'], ['conciliacion', 'Conciliación', 'bank'], ['cierre', 'Cierre mensual', 'check']], roles: ['direccion', 'admin', 'asistente'] },
+    { g: 'Comercial', items: [['crm', 'CRM comercial', 'users'], ['opsadmin', 'Oportunidades', 'star'], ['solicitudes', 'Solicitudes', 'chat']], roles: ['direccion', 'admin', 'comercial', 'asistente'] },
     { g: 'Socios', items: [['socios', 'Portal de socios', 'lock'], ['aliados', 'Aliados', 'users']], roles: ['socio', 'direccion'] },
-    { g: 'Control', items: [['reportes', 'Reportes', 'list'], ['bitacora', 'Bitácora', 'shield'], ['pruebas', 'Pruebas del sistema', 'check'], ['estadodev', 'Estado del desarrollo', 'doc'], ['config', 'Configuración', 'key']], roles: ['direccion', 'admin', 'contabilidad'] },
+    { g: 'Control', items: [['reportes', 'Reportes', 'list'], ['bitacora', 'Bitácora', 'shield'], ['pruebas', 'Pruebas del sistema', 'check'], ['estadodev', 'Estado del desarrollo', 'doc'], ['config', 'Configuración', 'key'], ['guia', 'Guía de la app', 'help']], roles: ['direccion', 'admin', 'contabilidad'] },
+    { g: 'Ayuda', items: [['guia', 'Guía de la app', 'help']], roles: ['inversionista', 'socio', 'asistente', 'comercial'] },
   ];
   const MOBILE_TABS = {
     inversionista: [['inicio', 'Inicio', 'home'], ['portafolio', 'Portafolio', 'grid'], ['movimientos', 'Movimientos', 'swap'], ['estado', 'Estado', 'receipt']],
-    direccion: [['direccion', 'Tablero', 'chart'], ['admin', 'Operación', 'home'], ['cierre', 'Cierre', 'check'], ['asistente', 'Asistente', 'help']],
+    direccion: [['direccion', 'Tablero', 'chart'], ['pendientes', 'Pendientes', 'check'], ['adquisiciones', 'Plazas', 'search'], ['admin', 'Operación', 'home']],
     admin: [['admin', 'Panel', 'home'], ['aportaciones', 'Aportaciones', 'coins'], ['conciliacion', 'Bancos', 'bank'], ['cierre', 'Cierre', 'check']],
     socio: [['socios', 'Socios', 'lock'], ['aliados', 'Aliados', 'users'], ['inicio', 'Mi inversión', 'home']],
     contabilidad: [['reportes', 'Reportes', 'list'], ['cierre', 'Cierre', 'check'], ['bitacora', 'Bitácora', 'shield']],
+    asistente: [['pendientes', 'Pendientes', 'check'], ['inversionistas', 'Expedientes', 'users'], ['aportaciones', 'Aportaciones', 'coins'], ['crm', 'CRM', 'chat']],
     comercial: [['crm', 'CRM', 'users'], ['opsadmin', 'Oportunidades', 'star'], ['solicitudes', 'Solicitudes', 'chat']],
   };
-  const DEFAULT = { inversionista: 'inicio', direccion: 'direccion', admin: 'admin', socio: 'socios', contabilidad: 'reportes', comercial: 'crm' };
+  const DEFAULT = { asistente: 'pendientes', inversionista: 'inicio', direccion: 'direccion', admin: 'admin', socio: 'socios', contabilidad: 'reportes', comercial: 'crm' };
   U.allowed = (v) => {
-    if (['pruebas', 'estadodev'].includes(v)) return true;
+    if (['pruebas', 'estadodev', 'guia'].includes(v)) return true;
+    if (st.role === 'asistente') return !['socios', 'aliados', 'direccion', 'config', 'bitacora'].includes(v) && (NAV.some((g) => g.roles.includes('asistente') && g.items.some((i) => i[0] === v)) || ['proyecto', 'documentos', 'movimientos', 'inicio', 'portafolio', 'estado'].includes(v));
     if (st.role === 'inversionista') return NAV[0].items.some((i) => i[0] === v) || v === 'proyecto';
     if (v === 'proyecto') return true;
     if (NAV[0].items.some((i) => i[0] === v)) return true; // internos pueden ver como inversionista
@@ -281,12 +293,14 @@
     $('#langBtn').textContent = st.lang.toUpperCase();
     if (st.theme) document.documentElement.dataset.theme = st.theme; else delete document.documentElement.dataset.theme;
   }
-  let renderQueued = false;
-  U.render = () => {
+  let renderQueued = false, forceRender = false;
+  U.render = (force) => {
+    if (force) forceRender = true;
     if (renderQueued) return; renderQueued = true;
     requestAnimationFrame(() => {
       renderQueued = false;
-      const active = document.activeElement; if (active && $('#view').contains(active) && /INPUT|TEXTAREA|SELECT/.test(active.tagName) && !active.dataset.chg) return; // no interrumpir captura
+      const active = document.activeElement; if (!forceRender && active && $('#view').contains(active) && /INPUT|TEXTAREA|SELECT/.test(active.tagName) && !active.dataset.chg) return; // no interrumpir captura
+      forceRender = false;
       K.clear(); renderTop(); renderNav();
       const def = U.views[st.view];
       if (!def) { const d = DEFAULT[st.role] || 'inicio'; if (st.view !== d && U.views[d]) { st.view = d; st.param = ''; history.replaceState(null, '', location.pathname + location.search); renderQueued = false; return U.render(); } $('#view').innerHTML = '<div class="empty">Pantalla no encontrada</div>'; return; }
@@ -305,7 +319,7 @@
   U.go = (view, param = '') => {
     st.view = view; st.param = param; const h = '#' + view + (param ? '-' + param : '');
     if (location.hash !== h) history.replaceState(null, '', h);
-    $('#side').classList.remove('open'); window.scrollTo(0, 0); U.render();
+    $('#side').classList.remove('open'); if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); window.scrollTo(0, 0); U.render(true);
   };
   /* Lee la pantalla de la dirección. Cualquier cosa que no sea una pantalla de la app (restos de enlaces de
      correo como #access_token o #error, o direcciones viejas guardadas en el ícono) lleva al inicio del perfil. */
@@ -351,7 +365,7 @@
   U.act('seed', async (el) => {
     el.disabled = true; el.textContent = 'Cargando…';
     const D = window.buildSeed(); const total = Object.values(D).reduce((a, x) => a + x.length, 0); let done = 0;
-    for (const [c, rows] of Object.entries(D)) for (const r of rows) { await Store.put(c, r, { silent: true }); done++; if (done % 20 === 0) el.textContent = `Cargando… ${Math.round((done / total) * 100)}%`; }
+    for (const [c, rows] of Object.entries(D)) { await Store.putMany(c, rows); done += rows.length; el.textContent = `Cargando… ${Math.round((done / total) * 100)}%`; }
     await U.log('Cargó datos de demostración', `${total} registros`);
     const r = U.realUser(); if (r && !r.investorId) { try { await U.SA().setProfile(r.id, { investor_id: 'inv_joseph' }); U.SA().profile.investor_id = 'inv_joseph'; } catch (e) { console.warn(e); } }
     U.toast(`Entorno de demostración listo (${total} registros)`); st.view = DEFAULT[st.role]; U.render();
