@@ -92,7 +92,7 @@ a{color:var(--gd)}
 </head>
 <body>
 <div id="app"></div>
-<script>(function(){var V='202612201400';function chk(){try{fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():V}).then(function(t){t=(t||'').trim();if(t&&t!==V&&sessionStorage.getItem('fin-upd')!==t){sessionStorage.setItem('fin-upd',t);var u=new URL(location.href);u.searchParams.set('v',t);location.replace(u.toString())}}).catch(function(){})}catch(e){}}chk();document.addEventListener('visibilitychange',function(){if(!document.hidden)chk()})})();</script>
+<script>(function(){var V='202612201815';function chk(){try{fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():V}).then(function(t){t=(t||'').trim();if(t&&t!==V&&sessionStorage.getItem('fin-upd')!==t){sessionStorage.setItem('fin-upd',t);var u=new URL(location.href);u.searchParams.set('v',t);location.replace(u.toString())}}).catch(function(){})}catch(e){}}chk();document.addEventListener('visibilitychange',function(){if(!document.hidden)chk()})})();</script>
 <script>
 'use strict';
 /* ===== Configuración ===== */
@@ -1936,7 +1936,7 @@ const colN = c => [...c].reduce((a,ch)=>a*26+ch.charCodeAt(0)-64,0)-1;
 const vNum = v => (typeof v==='number') ? v : (/^\s*\$?\s*-?\s*$/.test(String(v??'')) ? 0 : num(v));
 function seccionDe(a){ const t=norm(a); if (/^desocupados y aun no entregad/.test(t)) return 'noent'; if (/^desocupados/.test(t)) return 'desoc'; if (/^inversiones en preventa/.test(t)) return 'prev'; if (/^inmuebles propios vivienda/.test(t)) return 'viv'; if (/^deudas e hipotecas/.test(t)) return 'fin'; return null; }
 async function propiedadesLeer(){
-  const r = await g(`${ws(HP)}/range(address='A1:Z34')?$select=values,formulas`);
+  const r = await g(`${ws(HP)}/range(address='A1:Z150')?$select=values,formulas`);
   const V = r.values, F = r.formulas; const out = []; let sec = 'rent';
   for (let i=3;i<V.length;i++){ const row=i+1, a=String(V[i][0]??'').trim(); const nueva = seccionDe(a); if (nueva) { sec = nueva; if (sec==='fin') break; continue; }
     if (!a || String(F[i][3]).startsWith('=SUM') || a.length>60) continue;
@@ -2076,7 +2076,7 @@ async function registrarAbono(t, est, abono){
 const SEC_TXT = { rent:'Rentadas', desoc:'Desocupadas', noent:'Desocupadas y aún no entregadas', prev:'En preventa', viv:'Vivienda propia' };
 
 /* --- Agregar / borrar propiedades en la hoja PATRIMONIO --- */
-async function patLeerTodo(){ const r = await g(`${ws(HP)}/range(address='A1:Y80')?$select=values,formulas`); return { V:r.values, F:r.formulas }; }
+async function patLeerTodo(){ const r = await g(`${ws(HP)}/range(address='A1:Z150')?$select=values,formulas`); return { V:r.values, F:r.formulas }; }
 const filaInsertar = r => g(`${ws(HP)}/range(address='${r}:${r}')/insert`, { method:'POST', body:JSON.stringify({ shift:'Down' }) });
 const filaBorrar = r => g(`${ws(HP)}/range(address='${r}:${r}')/delete`, { method:'POST', body:JSON.stringify({ shift:'Up' }) });
 function tablaHip(V,F){
