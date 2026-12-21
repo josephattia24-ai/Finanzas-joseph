@@ -92,7 +92,7 @@ a{color:var(--gd)}
 </head>
 <body>
 <div id="app"></div>
-<script>(function(){var V='202612201815';function chk(){try{fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():V}).then(function(t){t=(t||'').trim();if(t&&t!==V&&sessionStorage.getItem('fin-upd')!==t){sessionStorage.setItem('fin-upd',t);var u=new URL(location.href);u.searchParams.set('v',t);location.replace(u.toString())}}).catch(function(){})}catch(e){}}chk();document.addEventListener('visibilitychange',function(){if(!document.hidden)chk()})})();</script>
+<script>(function(){var V='202612201845';function chk(){try{fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():V}).then(function(t){t=(t||'').trim();if(t&&t!==V&&sessionStorage.getItem('fin-upd')!==t){sessionStorage.setItem('fin-upd',t);var u=new URL(location.href);u.searchParams.set('v',t);location.replace(u.toString())}}).catch(function(){})}catch(e){}}chk();document.addEventListener('visibilitychange',function(){if(!document.hidden)chk()})})();</script>
 <script>
 'use strict';
 /* ===== Configuración ===== */
@@ -1914,7 +1914,7 @@ const P_CAMPOS = [ // col, clave, etiqueta, tipo
   ['I','estado','Estado (OCUPADO, AIRBNB, DESOCUPADO)','txt'], ['G','renta','Renta al mes','num'], ['T','mantto','Mantenimiento al mes','num'], ['S','predial','Predial al año','num'],
   ['M','hipMes','Hipoteca: pago al mes','num'], ['O','hipSaldo','Hipoteca: cuánto se le debe al banco','num'], ['N','hipTiempo','Hipoteca: tiempo restante','meses'],
 ];
-const P_PREVENTA = [ ['A','nombre','Nombre','txt'], ['X','tipo','Tipo de propiedad','sel',TIPOS_PROP], ['Y','uso','Uso','sel',USOS_PROP], ['C','mt2','Metros (m²)','num'], ['W','recamaras','Recámaras','txt'], ['D','compra','Precio de compra','num'], ['F','pagado','Pagado','num'], ['G','pendiente','Pendiente','num'], ['H','entrega','Fecha de entrega aprox.','txt'], ['U','estac','Lugares de estacionamiento','txt'] ];
+const P_PREVENTA = [ ['A','nombre','Nombre','txt'], ['X','tipo','Tipo de propiedad','sel',TIPOS_PROP], ['Y','uso','Uso','sel',USOS_PROP], ['C','mt2','Metros (m²)','num'], ['W','recamaras','Recámaras','txt'], ['D','compra','Precio de compra','num'], ['F','pagado','Pagado','num'], ['G','pendiente','Pendiente','num'], ['H','entrega','Fecha de entrega aprox.','mesanio'], ['U','estac','Lugares de estacionamiento','txt'] ];
 /* Comerciales y fideicomisos: en vez de recámaras y estacionamiento se pide el % de participación (columna Z) */
 const P_PARTIC = ['Z','partic','% de participación (ej. 25)','num'];
 const esFid = p => norm(p.tipo||'')==='fideicomiso';
@@ -1977,10 +1977,23 @@ function faltanK(p){
   if (p.sec!=='prev' && !esFid(p)) { if (p.hipSaldo>0 && !(p.hipMes>0)) out.push('hipMes'); if (p.hipMes>0 && !(p.hipSaldo>0)) out.push('hipSaldo'); if ((p.hipMes>0||p.hipSaldo>0) && !(p.hipTiempo>0) && !(p.f&&p.f.hipTiempo) && !p.tabla) out.push('hipTiempo'); }
   return out;
 }
+/* Fecha de entrega: mes y año con selectores (se guarda como "Abr 2031", o solo "2031") */
+const MES_RX = /(ene|feb|mar|abr|may|jun|jul|ago|sep|oct|nov|dic)[a-z]*\.?\s*(?:de\s*)?(\d{4})/i;
+function partesMA(v){ const t = String(v??'').replace(/^'/,'').trim(); if (/^n\/?a$/i.test(t)) return { a:'N/A', m:'' };
+  const x = MES_RX.exec(t); if (x) return { m: String(['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'].indexOf(x[1].toLowerCase().slice(0,3))), a:x[2] };
+  const y = /(\d{4})/.exec(t); if (y) return { m: (/^\d{4}-(\d{2})/.exec(t) ? String(+/^\d{4}-(\d{2})/.exec(t)[1]-1) : ''), a:y[1] };
+  if (typeof v==='number' && v>20000) { const d = fromSerial(v); return { m:String(d.getMonth()), a:String(d.getFullYear()) }; } return { m:'', a:'' }; }
+function htmlMA(k, cur, attrs, falta){ const { m, a } = partesMA(cur); const y0 = new Date().getFullYear(); const años = []; for (let y=y0; y<=y0+12; y++) años.push(String(y)); if (a && a!=='N/A' && !años.includes(a)) años.unshift(a);
+  const st = falta ? 'style="border-color:var(--gd);background:#FFFCF4"' : '';
+  return `<div class="grid2"><select class="in" ${attrs} data-k="${k}" data-p="mes" ${st}><option value="">Mes</option>${MES_CORTO.map((n,i)=>`<option value="${i}" ${String(i)===m?'selected':''}>${n}</option>`).join('')}</select><select class="in" ${attrs} data-k="${k}" data-p="anio" ${st}><option value="">Año</option>${años.map(y=>`<option ${y===a?'selected':''}>${y}</option>`).join('')}<option value="N/A" ${a==='N/A'?'selected':''}>No aplica</option></select></div>`; }
+function leerMA(scope, sel){ const m = scope.querySelector(sel+'[data-p="mes"]'), a = scope.querySelector(sel+'[data-p="anio"]'); const mv = m?m.value:'', av = a?a.value:'';
+  if (av==='N/A') return 'N/A'; if (!av) return ''; return mv!=='' ? `${MES_CORTO[+mv]} ${av}` : av; }
+const celMA = v => (v && v!=='N/A' && /[a-z]/i.test(v)) ? "'"+v : (/^\d{4}$/.test(String(v)) ? +v : v); // texto para que Excel no lo convierta en fecha
 function campoInput(p, k, cls){
   const camp = campos(p); const d = camp.find(x=>x[1]===k); if (!d) return ''; const [c,,l,t,ops] = d; const id = `${p.row}_${k}`;
   const st = 'style="border-color:var(--gd);background:#FFFCF4"';
   if (t==='sel') return `<label class="f">${l}<select class="in ${cls}" data-row="${p.row}" data-k="${k}" ${st}><option value="">Escoger…</option>${ops.map(o=>`<option>${esc(o)}</option>`).join('')}</select></label>`;
+  if (t==='mesanio') return `<div class="f" style="font-size:12px;color:var(--mut)">${l}${htmlMA(k, p.raw?p.raw[k]:p[k], `data-row="${p.row}"`, true).replace(/class="in"/g, `class="in ${cls}"`)}</div>`;
   if (t==='meses') return `<div class="f" style="font-size:12px;color:var(--mut)">${l}<div class="grid2"><input class="in ${cls}" data-row="${p.row}" data-k="${k}" data-p="y" inputmode="numeric" placeholder="Años" ${st}><input class="in ${cls}" data-row="${p.row}" data-k="${k}" data-p="m" inputmode="numeric" placeholder="Meses" ${st}></div></div>`;
   return `<label class="f">${l}<input class="in ${cls}" data-row="${p.row}" data-k="${k}" ${t==='num'?'inputmode="decimal"':''} placeholder="${t==='num'?'Cantidad':'Escribe o pon N/A'}" ${st}></label>`;
 }
@@ -2014,6 +2027,7 @@ async function vLlenar(){
       for (const {p,ks,q} of pend) { const camp = campos(q||p);
         for (const k of ks) { const d = camp.find(x=>x[1]===k); if (!d) continue; const [c,,,t] = d; let v;
           if (t==='meses') { const y=$(`[data-row="${p.row}"][data-k="${k}"][data-p="y"]`).value.trim(), m=$(`[data-row="${p.row}"][data-k="${k}"][data-p="m"]`).value.trim(); if (y===''&&m==='') continue; v=(parseInt(y)||0)*12+(parseInt(m)||0); }
+          else if (t==='mesanio') { const x = leerMA(document, `[data-row="${p.row}"][data-k="${k}"]`); if (!x) continue; v = celMA(x); }
           else { const raw = $(`[data-row="${p.row}"][data-k="${k}"]`).value.trim(); if (raw==='') continue; v = /^n\/?a$/i.test(raw) ? 'N/A' : t==='num' ? num(raw.replace(/,/g,'')) : (t==='sel' ? raw : txtCel(raw)); }
           if (!DEMO) await patchRange(HP, `${c}${p.row}:${c}${p.row}`, [[v]]);
           p[k] = (t==='num'||t==='meses') ? (v==='N/A'?0:v) : String(v).replace(/^'/,''); if (p.raw) p.raw[k] = String(v); n++; } }
@@ -2160,6 +2174,7 @@ async function vPatrimonio(){
   $('#pl').querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>editarPropiedad(L.find(p=>p.row===+b.dataset.p)));
 }
 function valorCampo(sh, k, t){
+  if (t==='mesanio') return leerMA(sh, `[data-k="${k}"]`);
   if (t==='meses') { const y = sh.querySelector(`[data-k="${k}"][data-p="y"]`).value.trim(), m = sh.querySelector(`[data-k="${k}"][data-p="m"]`).value.trim(); if (y==='' && m==='') return ''; return (parseInt(y)||0)*12 + (parseInt(m)||0); }
   const raw = sh.querySelector(`[data-k="${k}"]`).value.trim(); if (/^n\/?a$/i.test(raw)) return 'N/A';
   return t==='num' ? (raw===''?'':num(raw.replace(/,/g,''))) : raw;
@@ -2195,6 +2210,7 @@ function editarPropiedad(p){
     ${camp.map(([c,k,l,t])=>{ const fal = req(p).includes(k) && vacio(p,k) || (k==='hipMes' && p.hipSaldo>0 && !(p.hipMes>0)) || (k==='hipSaldo' && p.hipMes>0 && !(p.hipSaldo>0));
       if (t==='sel') { const ops = (camp.find(x=>x[1]===k)||[])[4]||[]; const fal3 = req(p).includes(k) && vacio(p,k); const cur = p[k]||'';
         return `<label class="f" style="${fal3?'color:#7A5C16;font-weight:600':''}">${fal3?'⚠ ':''}${l}<select class="in" data-k="${k}" ${fal3?'style="border-color:var(--gd);background:#FFFCF4"':''}><option value="">${fal3?'Falta escoger':'—'}</option>${[...new Set([...ops, ...(cur&&!ops.includes(cur)?[cur]:[])])].map(o=>`<option ${o===cur?'selected':''}>${esc(o)}</option>`).join('')}</select></label>`; }
+      if (t==='mesanio') { const fal4 = req(p).includes(k) && vacio(p,k); return `<div class="f" style="display:flex;flex-direction:column;gap:6px;font-size:12px;${fal4?'color:#7A5C16;font-weight:600':'color:var(--mut)'}">${fal4?'⚠ ':''}${l}${htmlMA(k, p.raw?p.raw[k]:p[k], '', fal4)}</div>`; }
       if (t==='meses') { const n = Math.round(p[k]||0); const fal2 = (p.hipMes>0||p.hipSaldo>0) && !(n>0);
         return `<div class="f" style="display:flex;flex-direction:column;gap:6px;font-size:12px;${fal2?'color:#7A5C16;font-weight:600':'color:var(--mut)'}">${fal2?'⚠ ':''}${l}${n>0?` <span style="font-weight:400">· termina ${finHip(n)} · baja 1 mes cada mes</span>`:''}
           <div class="grid2"><label class="f" style="font-weight:400">Años<input class="in" data-k="${k}" data-p="y" inputmode="numeric" value="${n?Math.floor(n/12):''}" ${fal2?'placeholder="Falta" style="border-color:var(--gd);background:#FFFCF4"':''}></label>
@@ -2220,14 +2236,14 @@ function editarPropiedad(p){
     try { if (!DEMO) await borrarPropiedad(p); close(); toast('Propiedad borrada'); loadAll().catch(()=>{}); vPatrimonio(); } catch(e) { pd.disabled=false; toast(e.message,true); } };
   $('#pok',sh).onclick=async()=>{
     const b=$('#pok',sh); b.disabled=true; b.textContent='Guardando…';
-    if (nueva) { const d = {}; for (const [c,k,,t] of camp) d[k] = valorCampo(sh, k, t);
+    if (nueva) { const d = {}; for (const [c,k,,t] of camp) d[k] = t==='mesanio' ? celMA(valorCampo(sh, k, t)) : valorCampo(sh, k, t);
       if (!d.nombre) { b.disabled=false; b.textContent='Agregar a mi Excel'; return $('#pmsg',sh).innerHTML='<div class="warn">Escribe el nombre de la propiedad.</div>'; }
       try { if (!DEMO) await agregarPropiedad(p.sec, d); close(); toast('✓ Propiedad agregada a tu Excel'); S.patFiltro='todas'; loadAll().catch(()=>{}); vPatrimonio(); }
       catch(e) { b.disabled=false; b.textContent='Agregar a mi Excel'; $('#pmsg',sh).innerHTML=`<div class="warn" style="color:var(--err)">${esc(e.message)}</div>`; }
       return; }
     try {
-      for (const [c,k,,t] of camp) { if (p.f[k]) continue; const v0 = valorCampo(sh, k, t); const raw = String(v0); const v = (t==='txt' && v0!=='N/A') ? txtCel(v0) : v0;
-        const antes = p.raw && /^n\/?a$/i.test(p.raw[k]||'') ? 'N/A' : (p[k]||''); if (String(v) === String(antes)) continue;
+      for (const [c,k,,t] of camp) { if (p.f[k]) continue; const v0 = valorCampo(sh, k, t); const raw = String(v0); const v = (t==='txt' && v0!=='N/A') ? txtCel(v0) : t==='mesanio' ? celMA(v0) : v0;
+        const antes = p.raw && /^n\/?a$/i.test(p.raw[k]||'') ? 'N/A' : (p[k]||''); if (String(t==='mesanio'?v0:v) === String(t==='mesanio'?String(antes).replace(/^'/,''):antes)) continue;
         if (!DEMO) await patchRange(HP, `${c}${p.row}:${c}${p.row}`, [[v]]);
         if (k==='hipSaldo' && !DEMO) { const hoy=new Date(); await patchRange(HP, `V${p.row}:V${p.row}`, [[toSerial(new Date(hoy.getFullYear(),hoy.getMonth(),1))]]); }
         if ((k==='hipSaldo'||k==='hipMes') && +v>0 && !DEMO && p.sec!=='prev') await asegurarEnTablaHip(p.row, p.nombre);
