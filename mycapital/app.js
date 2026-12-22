@@ -271,10 +271,10 @@
     if (NAV[0].items.some((i) => i[0] === v)) return true; // internos pueden ver como inversionista
     return NAV.some((g) => g.roles.includes(st.role) && g.items.some((i) => i[0] === v)) || (U.has('direccion') && v !== '');
   };
-  // Menú lateral que se encoge al entrar a una sección (igual que en Road to Monopoly). En la pantalla
-  // principal del perfil se ve completo; el botón ☰ lo abre o cierra a mano hasta cambiar de sección.
+  // Menú lateral encogido en todas las pantallas (incluido el tablero) para dar todo el espacio al contenido.
+  // El botón ☰ lo abre o cierra a mano; al cambiar de sección vuelve a encogerse.
   let navFor = null;
-  const navAuto = () => { const k = st.role + '|' + st.view; if (k === navFor) return; navFor = k; document.body.classList.toggle('navmin', st.view !== (DEFAULT[st.role] || 'inicio')); };
+  const navAuto = () => { const k = st.role + '|' + st.view; if (k === navFor) return; navFor = k; document.body.classList.add('navmin'); };
   U.act('navToggle', () => document.body.classList.toggle('navmin'));
   function renderNav() {
     navAuto();
