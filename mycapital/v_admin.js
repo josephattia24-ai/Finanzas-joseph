@@ -41,7 +41,7 @@
       if (id) return invDetail(id);
       const list = Store.all('investors').filter((i) => !q || (i.name + i.email + i.rfc).toLowerCase().includes(q.toLowerCase())).sort((a, b) => a.name.localeCompare(b.name));
       return `<div class="row mb"><input class="inp" id="invq" placeholder="Buscar por nombre, correo o RFC" value="${esc(q)}" style="max-width:340px" data-chg="invq"><span class="sp"></span><button class="btn sm" data-act="invXlsx">Excel</button><button class="btn pri sm" data-act="editInv">Nuevo inversionista</button></div>
-      <div class="card">${U.table([{ h: 'Nombre o razón social', f: (i) => `<b>${esc(i.name)}</b><div class="small mut">${esc(i.email)} · ${i.type === 'moral' ? 'Persona moral' : 'Persona física'}${i.partner ? ' · Socio' : ''}</div>` }, { h: 'Proyectos', n: 1, f: (i) => K.invSummary(i.id).projects }, { h: 'Comprometido', n: 1, f: (i) => fmt(K.invSummary(i.id).committedC) }, { h: 'Pendiente', n: 1, f: (i) => fmt(K.invSummary(i.id).pendingC) }, { h: 'Vencido', n: 1, f: (i) => { const v = K.invSummary(i.id).overdueC; return v ? `<span style="color:var(--bad)">${fmt(v)}</span>` : '—'; } }, { h: 'Responsable', f: (i) => esc(i.commercialOwner || '') }], list.map((i) => ({ ...i, _id: i.id })), { click: 'openInv' })}</div>`;
+      <div class="card">${U.table([{ h: 'Nombre o razón social', f: (i) => `<b>${esc(i.name)}</b><div class="small mut">${esc(i.email)} · ${i.type === 'moral' ? 'Persona moral' : 'Persona física'}${i.partner ? ' · Socio' : ''}</div>` }, { h: 'Proyectos', n: 1, f: (i) => K.invSummary(i.id).projects }, { h: 'Comprometido', n: 1, f: (i) => fmt(K.invSummary(i.id).committedC) }, { h: 'Pendiente', n: 1, f: (i) => fmt(K.invSummary(i.id).pendingC) }, { h: 'Vencido', n: 1, f: (i) => { const v = K.invSummary(i.id).overdueC; return v ? `<span style="color:var(--bad)">${fmt(v)}</span>` : '—'; } }, { h: 'App', f: (i) => U.appStatus(i) }, { h: 'Responsable', f: (i) => esc(i.commercialOwner || '') }], list.map((i) => ({ ...i, _id: i.id })), { click: 'openInv' })}</div>`;
     },
   });
   U.act('chg_invq', (el) => { q = el.value; U.render(); });
@@ -50,7 +50,7 @@
   function invDetail(id) {
     const i = Store.get('investors', id); if (!i) return '<div class="card empty">No encontrado</div>'; const s = K.invSummary(id);
     const comms = Store.where('crm', (c) => c.investorId === id);
-    return `<div class="row mb"><button class="btn sm ghost" data-go="inversionistas">← Inversionistas</button><span class="sp"></span><button class="btn sm" data-act="viewAsInv" data-id="${esc(id)}">Ver su portal</button><button class="btn sm" data-act="editInv" data-id="${esc(id)}">Editar</button><button class="btn sm" data-act="changeBank" data-id="${esc(id)}">Cambiar cuenta bancaria</button></div>
+    return `<div class="row mb"><button class="btn sm ghost" data-go="inversionistas">← Inversionistas</button><span class="sp"></span><button class="btn sm gold" data-act="inviteInv" data-id="${esc(id)}">Invitar a la app</button><button class="btn sm" data-act="viewAsInv" data-id="${esc(id)}">Ver su portal</button><button class="btn sm" data-act="editInv" data-id="${esc(id)}">Editar</button><button class="btn sm" data-act="changeBank" data-id="${esc(id)}">Cambiar cuenta bancaria</button></div>
     <div class="card mb"><div class="row"><h2 style="font:600 28px var(--serif)">${esc(i.name)}</h2><span class="sp"></span>${i.partner ? '<span class="tag info">Socio</span>' : ''}</div><div class="grid g4 small mt">
       <div><div class="mut">RFC</div>${esc(i.rfc)}</div><div><div class="mut">Correo</div>${esc(i.email)}</div><div><div class="mut">Teléfono</div>${esc(i.phone)}</div><div><div class="mut">Cuenta autorizada</div>${esc(i.bank || '—')}${i.bankPending ? ' ' + tag('Pendiente de autorización') : ''}</div>
       <div><div class="mut">Responsable comercial</div>${esc(i.commercialOwner || '—')}</div><div><div class="mut">Responsable administrativo</div>${esc(i.adminOwner || '—')}</div><div><div class="mut">Tipo</div>${i.type === 'moral' ? 'Persona moral' : 'Persona física'}</div><div><div class="mut">Notas internas</div>${esc(i.notes || '—')}</div></div></div>
@@ -104,7 +104,7 @@
   });
   function projAdmin(id) {
     const p = Store.get('projects', id); if (!p) return '<div class="card empty">No encontrado</div>';
-    const T = [['resumen', 'Resumen'], ['cap', 'Participaciones'], ['aport', 'Aportaciones'], ['rent', 'Rent roll'], ['gastos', 'Gastos y presupuesto'], ['val', 'Avalúos']];
+    const T = [['resumen', 'Resumen'], ['cap', 'Participaciones'], ['aport', 'Aportaciones'], ['rent', 'Rent roll'], ['gastos', 'Gastos y presupuesto'], ['avances', 'Avances'], ['val', 'Avalúos']];
     const head = `<div class="row mb"><button class="btn sm ghost" data-go="proyectos">← Proyectos</button><span class="sp"></span><button class="btn sm" data-go="proyecto" data-p="${esc(id)}">Vista del inversionista</button><button class="btn sm" data-act="editProj" data-id="${esc(id)}">Editar</button></div>
       <div class="tabs">${T.map(([k, l]) => `<button data-act="ptab" data-k="${k}" class="${ptab === k ? 'on' : ''}">${l}</button>`).join('')}</div>`;
     const ct = MC.capTable(p, Store.all('holdings'));
@@ -134,6 +134,7 @@
     }
     if (ptab === 'rent') return head + rentRollCard(id);
     if (ptab === 'gastos') return head + expensesCard(id);
+    if (ptab === 'avances') return head + U.avancesAdmin(id);
     if (ptab === 'val') return head + `<div class="card"><h3>Avalúos históricos <button class="btn sm" data-act="addVal" data-id="${esc(id)}">Registrar avalúo</button></h3>${U.table([{ h: 'Fecha', f: (v) => fdate(v.date) }, { h: 'Valor', n: 1, f: (v) => fmt(v.valueC) }, { h: 'Fuente', f: (v) => esc(v.source) }, { h: 'Metodología', f: (v) => esc(v.method) }], (p.valuations || []).slice().sort((a, b) => b.date.localeCompare(a.date)), { empty: 'Sin avalúos: el valor se mostrará como "pendiente de valuación".' })}</div>`;
     return head;
   }
@@ -267,7 +268,7 @@
   U.act('addExp', (el) => { requireInternal();
     const CATS = ['Predial', 'Seguros', 'Mantenimiento', 'Seguridad', 'Limpieza', 'Electricidad', 'Agua', 'Reparaciones', 'Administración', 'Honorarios legales', 'Honorarios contables', 'Comisiones fiduciarias', 'Gastos bancarios', 'Remodelaciones', 'Gastos extraordinarios', 'Reservas', 'Impuestos', 'Servicio de deuda'];
     U.form({ title: 'Registrar gasto', fields: [{ id: 'pid', label: 'Proyecto', type: 'select', options: Store.all('projects').map((p) => [p.id, p.name]), value: el.dataset.id }, { id: 'date', label: 'Fecha', type: 'date', value: MC.today(), required: true }, { id: 'category', label: 'Categoría', type: 'select', options: CATS }, { id: 'kind', label: 'Clasificación', type: 'select', options: [['opex', 'Operativo'], ['capex', 'Inversión de capital'], ['financiero', 'Obligación financiera'], ['corporativo', 'Corporativo MY CAPITAL']] },
-      { id: 'supplier', label: 'Proveedor', required: true }, { id: 'amount', label: 'Importe sin IVA', type: 'number', step: '0.01', required: true }, { id: 'iva', label: 'IVA', type: 'number', step: '0.01' }, { id: 'budget', label: 'Presupuesto mensual de la categoría', type: 'number', step: '0.01' }, { id: 'status', label: 'Estado de pago', type: 'select', options: ['Por pagar', 'Pagado'] }, { id: 'intercompany', label: '¿Es comisión de MY CAPITAL?', type: 'select', options: [['', 'No'], ['1', 'Sí (intercompañía)']] }, { id: 'desc', label: 'Descripción', full: true }],
+      { id: 'supplier', label: 'Proveedor', required: true }, { id: 'amount', label: 'Importe sin IVA', type: 'number', step: '0.01', required: true }, { id: 'iva', label: 'IVA', type: 'number', step: '0.01' }, { id: 'budget', label: 'Presupuesto mensual de la categoría', type: 'number', step: '0.01' }, { id: 'status', label: 'Estado de pago', type: 'select', options: ['Por pagar', 'Pagado'] }, { id: 'intercompany', label: '¿Es comisión de MY CAPITAL?', type: 'select', options: [['', 'No'], ['1', 'Sí (intercompañía)']] }, { id: 'desc', label: 'Descripción', full: true, help: 'La ven los inversionistas de esta plaza: no pongas nombres de inversionistas.' }],
       onSubmit: async (v) => { const e = await Store.put('expenses', { projectId: v.pid, date: v.date, category: v.category, kind: v.kind, supplier: v.supplier, amountC: C(v.amount), ivaC: C(v.iva == null ? v.amount * 0.16 : v.iva), budgetMonthlyC: v.budget ? C(v.budget) : 0, status: v.status, intercompany: !!v.intercompany, desc: v.desc, preparedBy: st.userId, approvedBy: U.dual() ? null : st.userId });
         await U.log('Registró gasto', `${U.projName(v.pid)} · ${v.category} · ${U.fmtPlain(e.amountC)}`); U.toast(U.dual() ? 'Gasto registrado (pendiente de autorización)' : 'Gasto registrado'); } }); });
 

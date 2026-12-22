@@ -16,7 +16,7 @@
     warn: ['Próximo a vencer', 'Parcialmente pagado', 'Parcialmente pagada', 'En revisión', 'en_revision', 'Pendiente de autorización', 'Pendiente', 'reservada', 'Por pagar', 'En levantamiento de capital', 'En proceso', 'Borrador', 'Apartado solicitado', 'En negociación', 'Interesado'],
     bad: ['Vencido', 'Rechazado', 'Rechazada', 'Revertido', 'revertido', 'Devuelta', 'Duplicado'], info: ['Programado', 'Calculada', 'Estimada', 'Nuevo', 'Prospecto nuevo', 'Información enviada', 'Contactado'] };
   const tag = (s) => { const k = Object.keys(TAGS).find((k) => TAGS[k].includes(s)); const label = { en_revision: 'En revisión', conciliado: 'Conciliado', revertido: 'Revertido', formalizada: 'Formalizada', reservada: 'Reservada', vigente: 'Vigente' }[s] || s; return `<span class="tag ${k || ''}">${esc(label)}</span>`; };
-  const ICONS = { home: 'M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z', grid: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z', swap: 'M7 7h13l-3-3M17 17H4l3 3', doc: 'M14 3H6v18h12V7zM14 3v4h4M9 13h6M9 17h6',
+  const ICONS = { bell: 'M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 20a2 2 0 0 0 4 0', camera: 'M4 8h3l2-3h6l2 3h3v11H4zM12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8', home: 'M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z', grid: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z', swap: 'M7 7h13l-3-3M17 17H4l3 3', doc: 'M14 3H6v18h12V7zM14 3v4h4M9 13h6M9 17h6',
     star: 'M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z', chart: 'M4 20V10M10 20V4M16 20v-7M22 20H2', chat: 'M4 5h16v11H8l-4 4z', help: 'M12 18h.01M9.1 9a3 3 0 1 1 4.2 2.7c-.8.4-1.3 1.1-1.3 2v.3',
     users: 'M16 19v-1a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v1M9 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM22 19v-1a4 4 0 0 0-3-3.9M16 4.1a3 3 0 0 1 0 5.8', building: 'M4 21V5l8-3v19M12 8h8v13M8 9h.01M8 13h.01M8 17h.01M16 12h.01M16 16h.01M2 21h20',
     coins: 'M8 8a6 3 0 1 0 12 0 6 3 0 0 0-12 0zM8 8v4c0 1.7 2.7 3 6 3s6-1.3 6-3V8M4 14c0 1.7 2.7 3 6 3M4 10v8c0 1.7 2.7 3 6 3', key: 'M15 7a4 4 0 1 1-3.5 6L4 20.5V17h3v-3h3l1.5-1.5',
@@ -247,7 +247,7 @@
 
   /* ---------- Navegación ---------- */
   const NAV = [
-    { g: 'Inversionista', items: [['inicio', 'Inicio', 'home'], ['portafolio', 'Mi portafolio', 'grid'], ['movimientos', 'Movimientos', 'swap'], ['documentos', 'Documentos', 'doc'], ['oportunidades', 'Oportunidades', 'star'], ['simulador', 'Simulador', 'target'], ['estado', 'Estado de cuenta', 'receipt'], ['solicitudes', 'Solicitudes', 'chat'], ['asistente', 'Asistente', 'help']], roles: ['inversionista'] },
+    { g: 'Inversionista', items: [['inicio', 'Inicio', 'home'], ['avisos', 'Avisos', 'bell'], ['portafolio', 'Mi portafolio', 'grid'], ['movimientos', 'Movimientos', 'swap'], ['documentos', 'Documentos', 'doc'], ['oportunidades', 'Oportunidades', 'star'], ['simulador', 'Simulador', 'target'], ['estado', 'Estado de cuenta', 'receipt'], ['solicitudes', 'Solicitudes', 'chat'], ['asistente', 'Asistente', 'help']], roles: ['inversionista'] },
     { g: 'Dirección', items: [['direccion', 'Tablero de dirección', 'chart'], ['pendientes', 'Pendientes', 'check'], ['adquisiciones', 'Adquisiciones', 'search'], ['asistente', 'Asistente', 'help']], roles: ['direccion'] },
     { g: 'Mi trabajo', items: [['pendientes', 'Pendientes', 'check'], ['adquisiciones', 'Plazas', 'search']], roles: ['asistente'] },
     { g: 'Operación', items: [['admin', 'Panel', 'home'], ['inversionistas', 'Inversionistas', 'users'], ['proyectos', 'Proyectos', 'building'], ['aportaciones', 'Aportaciones', 'coins'], ['contratos', 'Rentas y contratos', 'key'], ['gastos', 'Gastos', 'receipt'], ['conciliacion', 'Conciliación', 'bank'], ['cierre', 'Cierre mensual', 'check']], roles: ['direccion', 'admin', 'asistente'] },
@@ -299,6 +299,7 @@
     if (!roles.includes(st.role)) st.role = roles[0];
     $('#roleSel').innerHTML = roles.map((r) => `<option value="${r}" ${r === st.role ? 'selected' : ''}>${esc(ROLE_LABEL[r] || r)}</option>`).join('');
     { const s = Store.get('settings', 'general'); $('#demoBar').style.display = s && s.demo === false ? 'none' : ''; }
+    { const inv = U.currentInvestor && U.currentInvestor(); const n = inv && U.unread ? U.unread() : 0; const b = $('#bellBtn'); if (b) { b.style.display = st.role === 'inversionista' || (U.realUser() && U.me().investorId) ? '' : 'none'; b.querySelector('i').textContent = n > 9 ? '9+' : n; b.querySelector('i').style.display = n ? '' : 'none'; } }
     $('#meBtn').textContent = (U.me().name || 'U').split(' ').filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
     document.body.classList.toggle('hide', st.hide);
     $('#langBtn').textContent = st.lang.toUpperCase();

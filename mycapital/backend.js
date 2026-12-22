@@ -165,5 +165,16 @@ window.MC_STANDALONE = {
   },
   profiles: async () => { const { data, error } = await sb.from('profiles').select('*').order('created_at'); if (error) throw error; return data; },
   setProfile: async (userId, patch) => { const { error } = await sb.from('profiles').update(patch).eq('user_id', userId); if (error) throw new Error(error.message); },
+  signUrl,
+  // Avisos al celular: la llave pública la da la función mc-push; la suscripción queda a nombre de la cuenta.
+  pushKey: async () => { const { data, error } = await sb.functions.invoke('mc-push', { method: 'GET' }); if (error) throw new Error(error.message); return data.publicKey; },
+  savePush: async (sub) => { const { error } = await sb.from('push_subs').upsert({ endpoint: sub.endpoint, p256dh: sub.keys.p256dh, auth: sub.keys.auth, ua: navigator.userAgent.slice(0, 200) }); if (error) throw new Error(error.message); },
 };
+// Fotos privadas: cada <img data-blob> recibe una liga firmada por 1 hora al aparecer en pantalla.
+const signed = new Map();
+const fillImgs = () => document.querySelectorAll('img[data-blob]:not([src])').forEach((img) => { const p = img.dataset.blob; img.setAttribute('src', 'data:image/gif;base64,R0lGODlhAQABAAAAACw=');
+  const c = signed.get(p); const go = c ? Promise.resolve(c) : signUrl(p).then((u) => (signed.set(p, u), u)); go.then((u) => (img.src = u)).catch(() => img.classList.add('broken')); });
+new MutationObserver(fillImgs).observe(document.documentElement, { childList: true, subtree: true });
+// El service worker solo recibe avisos (no guarda la app en caché: las versiones se controlan con version.txt).
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();

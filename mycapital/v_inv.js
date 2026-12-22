@@ -27,6 +27,7 @@
           <div class="pill"><span class="mut small">Rendimiento anual por rentas</span><b>${pct(s.annualYieldPct)}</b></div>
           <div class="pill"><span class="mut small">Capital pendiente de aportar</span><b>${fmt(s.pendingC)}</b></div>
         </div></section>
+      ${U.novedades(id)}
       <div class="grid g4 mb">
         ${U.kpi('Capital comprometido', fmt(s.committedC), `${s.projects} proyecto(s)`)}
         ${U.kpi('Capital aportado', fmt(s.paidC), s.committedC ? pct((s.paidC / s.committedC) * 100, 0) + ' del compromiso' : '')}
@@ -101,7 +102,7 @@
       return `<div class="row mb"><button class="btn sm ghost" data-go="${U.internal() && st.role !== 'inversionista' ? 'proyectos' : 'portafolio'}">← Volver</button><span class="sp"></span>${U.investorPicker()}</div>
       <div class="card mb" style="padding:0;overflow:hidden"><div style="height:200px">${U.propArt(p)}</div><div style="padding:18px"><div class="row"><h2 style="font:600 28px var(--serif)">${esc(p.name)}</h2><span class="sp"></span>${tag(p.status)}</div>
         <p class="mut">${esc(p.desc || '')}</p><div class="row small mut"><span>${esc(p.address)} · ${esc(p.city)}</span><a href="${esc(map)}" target="_blank" rel="noopener">Ver en mapa ↗</a></div>
-        ${U.pending('Galería de fotografías', 'se mostrarán cuando se carguen fotos del inmueble en Proyectos → Documentos.')}</div></div>
+        ${U.photoStrip(pid)}</div></div>
       <div class="grid g4 mb">
         ${U.kpi('Superficie rentable', `${(p.gla || 0).toLocaleString('es-MX')} m²`, p.land ? `Terreno ${p.land.toLocaleString('es-MX')} m²` : '')}
         ${U.kpi('Ocupación física', pct(rr.physicalOcc, 1), `${rr.leasedM2.toLocaleString('es-MX')} m² arrendados`)}
@@ -114,7 +115,7 @@
         <div class="card"><h3>Inquilinos <span class="small mut">${leases.length} contrato(s)</span></h3>${U.table([{ h: 'Inquilino', f: (l) => esc(l.tenant) + `<div class="small mut">${esc(l.use)}</div>` }, { h: 'm²', n: 1, f: (l) => l.areaM2.toLocaleString('es-MX') }, { h: 'Vence', f: (l) => fdate(l.end) }], leases)}</div></div>
       <div class="grid g2"><div class="card"><h3>Calendario de aportaciones</h3>${U.table([{ h: 'Vence', f: (r) => fdate(r.due) }, { h: 'Concepto', f: (r) => esc(r.kind) }, { h: 'Importe', n: 1, f: (r) => fmt(r.amountC) }, { h: 'Estado', f: (r) => tag(r.status) }], rows.flatMap((x) => x.s.rows))}</div>
         <div class="card"><h3>Historial de distribuciones</h3>${U.table([{ h: 'Periodo', f: (l) => fper(l.period) }, { h: 'Aprobada', n: 1, f: (l) => fmt(l.netC) }, { h: 'Recibida', n: 1, f: (l) => fmt(MC.distPaymentStatus(l).paidC) }, { h: 'Estado', f: (l) => tag(MC.distPaymentStatus(l).status) }], lines.slice(0, 12))}</div></div>
-      <div class="mt">${U.pending('Noticias y avances de obra', 'el módulo de publicaciones por proyecto está en la etapa 2.')}</div>`;
+      <div class="mt">${U.avancesFeed(pid)}${U.plazaNumbers(pid)}${U.expensesForInv(pid)}</div>`;
     },
   });
 

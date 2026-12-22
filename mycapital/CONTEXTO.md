@@ -79,3 +79,9 @@ Next.js + TypeScript + PostgreSQL (Supabase) con Row Level Security por titular/
 - Decisión de los socios: los tres directores pueden hacer todo; segunda firma apagada (se puede volver a activar en Configuración → Reglas de autorización).
 - Bitácora convertida en "Historial de cambios": cambios en los datos (quién, cuándo, antes y después, deshacer con registros ligados), cambios a la app (commits de GitHub) y acciones registradas.
 - Menú lateral encogido en todas las pantallas grandes; botón ☰ para abrirlo.
+
+## v0.7 (21-dic-2026) — Portal del inversionista completo
+- Decisiones de Joseph: avisos al celular; el inversionista ve todo de su plaza excepto a otros inversionistas; misma app y misma liga; video de instalación animado.
+- Nuevo: avances de la plaza con fotos (Proyectos → Avances), "La plaza en números" y gastos para el inversionista, avisos (campana + Web Push con sw.js y función mc-push), botón Invitar a la app con mensaje para WhatsApp y columna App en Inversionistas.
+- Base: sql/003_inversionistas.sql (alta automática por correo confirmado, permisos por plaza, mc_project_stats, avisos automáticos por disparador, push_subs) y sql/mc-push.ts (función de Supabase, desplegar con Verify JWT apagado).
+- Regla: las descripciones de gastos las ven los inversionistas de la plaza; no poner nombres de inversionistas.
