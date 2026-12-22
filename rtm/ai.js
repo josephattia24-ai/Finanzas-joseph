@@ -236,16 +236,16 @@ A.aiConfirm = ({ i, ok }) => { const m = conv.view[conv.view.length - 1]; const 
 const newConv = () => ({ id: RTM.uid('cv'), title: '', api: [], view: [], fav: false });
 let conv = newConv(), busy = false, view = 'chat', hq = '';
 const convs = () => RTM.all ? RTM.all('aiconv').filter(c => c.owner === S.me).sort((a, b) => (b.updated || '') < (a.updated || '') ? -1 : 1) : [];
-const saveConv = async () => { if (!conv.view.length) return; const view2 = conv.view.map(m => ({ role: m.role, text: m.text, steps: m.steps || [], cards: (m.cards || []).map(c => ({ kind: c.kind, html: c.html, state: c.state === 'pending' ? 'no' : c.state, name: c.name, text: c.text, url: c.url })) }));
+const saveConv = async () => { if (!conv.view.length) return; const view2 = conv.view.map(m => ({ role: m.role, text: m.text, voice: m.voice || null, steps: m.steps || [], cards: (m.cards || []).map(c => ({ kind: c.kind, html: c.html, state: c.state === 'pending' ? 'no' : c.state, name: c.name, text: c.text, url: c.url })) }));
   let api = conv.api.slice(-40); while (api.length && (api[0].role !== 'user' || Array.isArray(api[0].content) && api[0].content.some(b => b.type === 'tool_result'))) api.shift();
   const doc = { owner: S.me, title: conv.title || (conv.view[0] && conv.view[0].text || '').slice(0, 70), fav: !!conv.fav, updated: RTM.nowISO(), created: conv.created || RTM.nowISO(), view: view2, api, space: 'real' };
   let js = JSON.stringify(doc); if (js.length > 400000) { doc.api = api.slice(-12); doc.view = view2.slice(-30); }
   conv.created = doc.created; try { await S.db.doc('aiconv/' + conv.id).set(doc); } catch (e) { console.warn('No se guardó la conversación', e); } };
-const loadConv = id => { const c = RTM.get('aiconv', id); if (!c) return; conv = { id, title: c.title, fav: c.fav, created: c.created, api: c.api || [], view: (c.view || []).map(m => ({ ...m, cards: m.cards || [], steps: m.steps || [] })) }; view = 'chat'; RTM.render(); paint(); };
+const loadConv = (id, quiet) => { const c = RTM.get('aiconv', id); if (!c) return; lsSet('aiconv_last', id); conv = { id, title: c.title, fav: c.fav, created: c.created, api: c.api || [], view: (c.view || []).map(m => ({ ...m, cards: m.cards || [], steps: m.steps || [] })) }; view = 'chat'; if (!quiet) { RTM.render(); paint(); } };
 
-const send = async q => { q = (q || '').trim(); if (!q || busy) return; busy = true; const voice = VOZ.byVoice; VOZ.byVoice = false; VOZ.draft = ''; view = 'chat';
-  conv.view.push({ role: 'user', text: q }); const ui = { role: 'assistant', text: '', textBefore: '', steps: [], cards: [] }; conv.view.push(ui);
-  conv.api.push({ role: 'user', content: q });
+const send = async (q, vnote) => { q = (q || '').trim(); if (!q || busy) return; busy = true; const voice = VOZ.byVoice || !!vnote; VOZ.byVoice = false; VOZ.draft = ''; view = 'chat';
+  conv.view.push(vnote ? { role: 'user', text: q, voice: vnote.secs, audio: vnote.url } : { role: 'user', text: q }); lsSet('aiconv_last', conv.id); const ui = { role: 'assistant', text: '', textBefore: '', steps: [], cards: [] }; conv.view.push(ui);
+  conv.api.push({ role: 'user', content: vnote ? `(Nota de voz transcrita automáticamente; puede tener errores en nombres: interpreta con sentido común y con los datos de la app)\n${q}` : q });
   if (RTM.route().base !== 'ia') location.hash = 'ia'; RTM.render(); paint();
   try { await turn(conv.api, ui, paint); if (!ui.text && !ui.cards.length) ui.text = '(sin respuesta)'; }
   catch (e) { if (e.name === 'AbortError') ui.text += (ui.text ? '\n\n' : '') + '_(detenido)_'; else ui.text += (ui.text ? '\n\n' : '') + '⚠️ ' + e.message;
@@ -258,15 +258,15 @@ A.aiRetry = () => { if (busy) return; const lastU = [...conv.view].reverse().fin
 A.aiCopy = ({ i }) => { const m = conv.view[+i]; if (!m) return; navigator.clipboard && navigator.clipboard.writeText(m.text).then(() => RTM.toast('Copiado')).catch(() => RTM.toast('No se pudo copiar')); };
 A.aiAsk = d => send(d.q);
 A.aiOpen = () => { location.hash = 'ia'; };
-A.aiClear = () => { if (busy) return; conv = newConv(); view = 'chat'; RTM.render(); };
+A.aiClear = () => { if (busy) return; resumed = true; conv = newConv(); lsSet('aiconv_last', null); view = 'chat'; RTM.render(); };
 A.aiView = ({ v }) => { view = v; RTM.render(); };
-A.aiLoad = ({ id }) => loadConv(id);
+A.aiLoad = ({ id }) => { if (busy) return; loadConv(id); };
 A.aiFav = ({ id }) => { const c = RTM.get('aiconv', id); if (c) S.db.doc('aiconv/' + id).update({ fav: !c.fav }); if (conv.id === id) conv.fav = !conv.fav; };
-A.aiDelConv = ({ id }) => { S.db.doc('aiconv/' + id).delete(); if (conv.id === id) conv = newConv(); RTM.toast('Conversación borrada'); };
+A.aiDelConv = async ({ id }) => { const c = RTM.get('aiconv', id); if (!(await RTM.confirmBox('Borrar conversación', `¿Borrar “${(c && c.title) || 'esta conversación'}”? No se puede recuperar.`, 'Borrar', true))) return; S.db.doc('aiconv/' + id).delete(); if (conv.id === id) conv = newConv(); RTM.toast('Conversación borrada'); };
 A.aiDelMem = ({ id }) => { S.db.doc('aimem/' + id).delete(); RTM.toast('Memoria borrada'); };
 A.aiAddMem = () => { const t = ($('#aimemin') || {}).value || ''; if (!t.trim()) return; S.db.doc('aimem/' + RTM.uid('mem')).set({ owner: S.me, text: t.trim().slice(0, 600), kind: 'preferencia', at: RTM.nowISO(), space: 'real' }); RTM.toast('Guardado en memoria'); };
 A.aiDirector = () => send('Modo Director General: con las herramientas (empieza con resumen_director y profundiza en lo importante), dime cómo vamos realmente, qué es lo que más debería preocuparme, qué clientes necesitan mi atención y cuáles son las 3 decisiones más importantes de esta semana. Sé concreto, con cifras y nombres.');
-A.aiKeySave = () => { const v = ($('#aikin') || {}).value || ''; if (!/^sk-ant-/.test(v.trim())) return RTM.toast('Esa clave no parece válida (empieza con sk-ant-)'); lsSet('aikey', v.trim()); RTM.toast('Clave guardada en este dispositivo'); RTM.render(); };
+A.aiKeySave = () => { const v = ($('#aikin') || {}).value || ''; if (!/^sk-ant-/.test(v.trim())) return RTM.toast('Esa clave no parece válida (empieza con sk-ant-)'); lsSet('aikey', v.trim()); RTM.toast('Clave guardada en este dispositivo'); view = 'chat'; RTM.render(); };
 A.aiKeyDel = () => { try { localStorage.removeItem('aikey'); } catch {} RTM.toast('Clave borrada de este dispositivo'); RTM.render(); };
 
 /* Markdown sencillo → HTML seguro */
@@ -286,73 +286,105 @@ RTM.md = src => { const L = String(src || '').split('\n'), o = []; let i = 0;
 
 /* ======================= PANTALLA ======================= */
 const SUG = ['¿Cómo vamos realmente este mes?', '¿Qué clientes tengo descuidados y a quién le ofrecería otra inversión?', '¿Cuánto me deben de comisiones y de qué proyectos?', '¿Quién está atrasado en sus pagos?', '¿Qué le falta pagar a cada vendedor?', '¿Cuánto me falta cobrar de muebles en Wish?'];
-const bubble = (m, idx) => { if (m.role === 'user') return `<div class="aimsg user">${esc(m.text)}</div>`;
+const bubble = (m, idx) => { if (m.role === 'user') return m.voice ? `<div class="aimsg user aivn"><div class="aivnhead">${MIC}<span>Nota de voz · ${fmtSecs(m.voice)}</span></div>${m.audio ? `<audio controls preload="none" src="${esc(m.audio)}"></audio>` : ''}<div class="aivntx">${esc(m.text)}</div></div>` : `<div class="aimsg user">${esc(m.text)}</div>`;
   const steps = (m.steps || []).length ? `<div class="aisteps">${[...new Set(m.steps)].map(s => `<span>✓ ${esc(s)}</span>`).join('')}</div>` : '';
   const cards = (m.cards || []).map((c, i) => c.kind === 'confirm' ? `<div class="aicard">${c.html}<div class="row" style="margin-top:8px">${c.state === 'pending' ? RTM.btn('Confirmar', 'aiConfirm', { i, ok: '1' }, 'sm pri') + ' ' + RTM.btn('Cancelar', 'aiConfirm', { i, ok: '0' }, 'sm') : c.state === 'ok' ? '<span class="pill g">✓ Autorizado</span>' : '<span class="pill">Cancelado</span>'}</div></div>`
     : c.kind === 'wa' ? `<div class="aicard"><b>WhatsApp para ${esc(c.name)}</b><div class="sm" style="white-space:pre-wrap;margin:6px 0">${esc(c.text)}</div>${c.url ? `<a class="btn sm pri" href="${esc(c.url)}" target="_blank" rel="noopener">Abrir en WhatsApp</a>` : '<span class="sm mut">Este cliente no tiene teléfono registrado.</span>'}</div>` : '').join('');
   const body = m.text ? RTM.md(m.text) : (busy && idx === conv.view.length - 1 ? `<span class="mut">${esc((m.steps || []).slice(-1)[0] ? m.steps.slice(-1)[0] + '…' : 'Pensando…')}</span>` : '');
   const tools = !busy || idx !== conv.view.length - 1 ? `<div class="aitools">${RTM.btn('Copiar', 'aiCopy', { i: idx }, 'sm gh')}${idx === conv.view.length - 1 ? RTM.btn('Otra respuesta', 'aiRetry', {}, 'sm gh') : ''}</div>` : '';
   return `<div class="aimsg assistant">${steps}${body}${cards}${m.text ? tools : ''}</div>`; };
-const head = () => `<div class="ph"><div><h1>Asistente IA</h1><div class="sub">Tu director, analista y asistente: conoce todos los datos de la app.</div></div><span class="sp"></span>
-  <div class="row aihead">${RTM.btn('🧭 Modo Director', 'aiDirector', {}, 'sm')}${RTM.btn('Historial', 'aiView', { v: view === 'hist' ? 'chat' : 'hist' }, 'sm' + (view === 'hist' ? ' pri' : ''))}${RTM.btn('Memoria', 'aiView', { v: view === 'mem' ? 'chat' : 'mem' }, 'sm' + (view === 'mem' ? ' pri' : ''))}${RTM.btn('＋ Nueva', 'aiClear', {}, 'sm')}</div></div>`;
+const convList = () => { const cs = convs().filter(c => !hq || norm(c.title + ' ' + (c.view || []).map(m => m.text).join(' ')).includes(norm(hq)));
+  const day = d => { const t = D_().today, x = (d || '').slice(0, 10); return x === t ? 'Hoy' : x === RTM.addDays(t, -1) ? 'Ayer' : x >= RTM.addDays(t, -7) ? 'Últimos 7 días' : x >= RTM.addDays(t, -30) ? 'Últimos 30 días' : 'Antes'; };
+  const groups = []; cs.filter(c => c.fav).length && groups.push(['★ Favoritas', cs.filter(c => c.fav)]);
+  ['Hoy', 'Ayer', 'Últimos 7 días', 'Últimos 30 días', 'Antes'].forEach(g => { const xs = cs.filter(c => !c.fav && day(c.updated) === g); if (xs.length) groups.push([g, xs]); });
+  return `<button type="button" class="btn sm aicvback" data-act="aiView" data-v="chat">← Volver al chat</button><button type="button" class="btn pri aincv" data-act="aiClear">＋ Nueva conversación</button><input class="inp" id="aihq" placeholder="Buscar…" value="${esc(hq)}">
+    ${groups.length ? groups.map(([g, xs]) => `<div class="aicvg">${esc(g)}</div>${xs.slice(0, 50).map(c => `<div class="aicv${c.id === conv.id ? ' on' : ''}"><span data-act="aiLoad" data-id="${esc(c.id)}">${esc(c.title || 'Conversación')}</span><button type="button" class="aicvx" data-act="aiFav" data-id="${esc(c.id)}" aria-label="Favorita">${c.fav ? '★' : '☆'}</button><button type="button" class="aicvx" data-act="aiDelConv" data-id="${esc(c.id)}" aria-label="Borrar">✕</button></div>`).join('')}`).join('') : '<div class="sm mut" style="padding:8px 4px">Aquí van a aparecer tus conversaciones.</div>'}`; };
+const keysCard = () => { const k = RTM.aiKey(), o = oaKey();
+  return `<div class="card aikeys"><h3>Claves</h3><div class="sm mut" style="margin:4px 0 10px">Se guardan solo en este dispositivo.</div>
+    <div class="row" style="margin-bottom:8px"><span style="flex:1"><b>Cerebro (Claude)</b> ${k ? '<span class="pill g">✓ Lista</span>' : '<span class="pill r">Falta</span>'}<div class="sm mut">Empieza con sk-ant-</div></span></div>
+    <div class="row" style="margin-bottom:12px"><input class="inp" id="aikin" type="password" autocomplete="off" placeholder="${k ? 'Pegar otra para cambiarla' : 'sk-ant-…'}" style="flex:1"> ${RTM.btn('Guardar', 'aiKeySave', {}, 'pri')}</div>
+    <div class="row" style="margin-bottom:8px"><span style="flex:1"><b>Oído para notas de voz (OpenAI)</b> ${o ? '<span class="pill g">✓ Lista</span>' : '<span class="pill r">Falta</span>'}<div class="sm mut">Empieza con sk- · la misma de tu app de finanzas si ya la tienes</div></span></div>
+    <div class="row"><input class="inp" id="oakin" type="password" autocomplete="off" placeholder="${o ? 'Pegar otra para cambiarla' : 'sk-…'}" style="flex:1"> ${RTM.btn('Guardar', 'aiOaSave', {}, 'pri')}</div></div>`; };
+const head = () => `<div class="aitop"><button type="button" class="btn sm aicvbtn" data-act="aiView" data-v="${view === 'hist' ? 'chat' : 'hist'}">☰ Conversaciones</button><b class="aititle">${esc(conv.title || (conv.view[0] && conv.view[0].text || '').slice(0, 50) || 'Nueva conversación')}</b><span class="sp"></span>
+  ${RTM.btn('🧭 Director', 'aiDirector', {}, 'sm')}${RTM.btn('Memoria', 'aiView', { v: view === 'mem' ? 'chat' : 'mem' }, 'sm' + (view === 'mem' ? ' pri' : ''))}${RTM.btn('⚙︎', 'aiView', { v: view === 'keys' ? 'chat' : 'keys' }, 'sm' + (view === 'keys' ? ' pri' : ''))}<button type="button" class="btn sm" data-act="aiClear" aria-label="Nueva conversación">＋</button></div>`;
+let resumed = false;
 V.ia = () => {
   if (S.role !== 'admin') return '<div class="card">Solo el administrador puede usar el asistente.</div>';
+  if (!resumed && !conv.view.length) { const last = lsGet('aiconv_last'); if (!last) resumed = true; else if (RTM.get('aiconv', last)) { loadConv(last, true); resumed = true; } }
   const key = RTM.aiKey();
-  const keyCard = key ? '' : `<div class="card" style="margin-bottom:12px"><b>Falta tu clave de IA.</b><div class="sm mut" style="margin:4px 0 8px">Es la misma que usas en tu app de finanzas (empieza con sk-ant-). Se guarda solo en este dispositivo.</div><div class="row"><input class="inp" id="aikin" type="password" autocomplete="off" placeholder="sk-ant-…" style="flex:1"> ${RTM.btn('Guardar', 'aiKeySave', {}, 'pri')}</div></div>`;
-  if (view === 'hist') { const cs = convs().filter(c => !hq || norm(c.title + ' ' + (c.view || []).map(m => m.text).join(' ')).includes(norm(hq))); const fav = cs.filter(c => c.fav), rest = cs.filter(c => !c.fav);
-    const row = c => `<div><span style="flex:1;cursor:pointer" data-act="aiLoad" data-id="${esc(c.id)}"><b>${esc(c.title || 'Conversación')}</b><div class="sm mut">${esc(RTM.fmtD((c.updated || '').slice(0, 10)))} · ${(c.view || []).filter(m => m.role === 'user').length} preguntas</div></span>${RTM.btn(c.fav ? '★' : '☆', 'aiFav', { id: c.id }, 'sm gh')}${RTM.btn('Borrar', 'aiDelConv', { id: c.id }, 'sm gh')}</div>`;
-    return head() + `<div class="card"><input class="inp" id="aihq" placeholder="Buscar en conversaciones…" value="${esc(hq)}" style="width:100%;margin-bottom:10px">${fav.length ? `<h3>Favoritas</h3><div class="list">${fav.map(row).join('')}</div>` : ''}<h3 style="margin-top:10px">Recientes</h3>${rest.length ? `<div class="list">${rest.slice(0, 60).map(row).join('')}</div>` : '<div class="mut">Aún no hay conversaciones guardadas.</div>'}</div>`; }
-  if (view === 'mem') { const ms = mems();
-    return head() + `<div class="card"><h3>Lo que el asistente recuerda de ti</h3><div class="sm mut" style="margin-bottom:10px">Preferencias, correcciones y reglas del negocio. Solo tú las ves. Se usan en todas tus conversaciones.</div>
+  let main;
+  if (!key || view === 'keys') main = keysCard();
+  else if (view === 'mem') { const ms = mems();
+    main = `<div class="card"><h3>Lo que el asistente recuerda de ti</h3><div class="sm mut" style="margin-bottom:10px">Preferencias, correcciones y reglas del negocio. Solo tú las ves. Se usan en todas tus conversaciones.</div>
       ${ms.length ? `<div class="list">${ms.map(m => `<div><span style="flex:1">${esc(m.text)}<div class="sm mut">${esc(m.kind)} · ${esc(RTM.fmtD((m.at || '').slice(0, 10)))}</div></span>${RTM.btn('Borrar', 'aiDelMem', { id: m.id }, 'sm gh')}</div>`).join('')}</div>` : '<div class="mut">Todavía no hay nada. Dile "acuérdate que…" o corrígelo y lo guarda.</div>'}
       <div class="row" style="margin-top:12px"><input class="inp" id="aimemin" placeholder="Agregar algo que deba recordar…" style="flex:1"> ${RTM.btn('Guardar', 'aiAddMem', {}, 'pri')}</div></div>`; }
-  return head() + keyCard + `<div id="aichat" class="aichat">${conv.view.length ? conv.view.map(bubble).join('') : `<div class="mut sm" style="margin-bottom:8px">Pregúntale como le preguntarías a una persona. Ejemplos:</div><div class="chips aisug">${SUG.map(s => `<button type="button" data-act="aiAsk" data-q="${esc(s)}">${esc(s)}</button>`).join('')}</div>`}</div>
-  <div class="aimicbar">${VOZ.ok ? `<span class="sm mut" id="aimicst">${VOZ.on ? 'Grabando… habla todo lo que quieras. Cuando termines, toca Enviar.' : 'Toca el micrófono para mandar una nota de voz'}</span>` : '<span class="sm mut">Para dictar, toca el micrófono del teclado de tu iPhone.</span>'}<span class="sp"></span><label class="sm aispk"><input type="checkbox" id="aispk" ${VOZ.speak ? 'checked' : ''}> Leer respuestas en voz alta</label></div>
-  <form id="aiform" class="aiform" autocomplete="off">${VOZ.ok ? `${VOZ.on ? `<button class="btn" type="button" data-act="aiRecCancel" aria-label="Cancelar nota de voz">✕</button>` : `<button class="btn aimic" type="button" data-act="aiMic" aria-label="Grabar nota de voz" ${key ? '' : 'disabled'}>${MIC}</button>`}` : ''}<textarea id="aiq" class="inp" rows="2" placeholder="${VOZ.on ? 'Te escucho…' : 'Escribe o manda nota de voz…'}" ${key ? '' : 'disabled'}>${esc(VOZ.draft)}</textarea>${VOZ.on ? `<div class="airecbox"><span class="airecdot"></span><span id="airec" class="num">0:00</span><button class="btn sm" type="button" data-act="aiMic">Detener</button><button class="btn pri" type="button" data-act="aiRecSend">Enviar ➤</button></div>` : busy ? `<button class="btn" type="button" data-act="aiStop">■ Detener</button>` : `<button class="btn pri" type="submit" ${key ? '' : 'disabled'}>Enviar</button>`}</form>`;
+  else main = `<div id="aichat" class="aichat">${conv.view.length ? conv.view.map(bubble).join('') : `<div class="aihello"><div class="aihi">Hola, ${esc((S.myName || 'Joseph').split(' ')[0])}. ¿En qué te ayudo?</div><div class="sm mut">Escríbeme o mándame una nota de voz, como en WhatsApp.</div><div class="chips aisug">${SUG.map(q => `<button type="button" data-act="aiAsk" data-q="${esc(q)}">${esc(q)}</button>`).join('')}</div></div>`}</div>
+    <div class="aibar">${REC.on ? `<form id="aiform" class="aiform aireconly" autocomplete="off"><button class="btn aicirc" type="button" data-act="aiRecCancel" aria-label="Cancelar">✕</button><div class="airecwave"><span></span><span></span><span></span><span></span><span></span><b id="airec" class="num">${fmtSecs(REC.secs())}</b><span class="sm mut">Grabando…</span></div><button class="btn pri aicirc aisend" type="button" data-act="aiRecSend" aria-label="Enviar nota de voz">➤</button></form>`
+      : REC.busy ? `<div class="aiform"><div class="airecwave"><span class="sm mut">Escuchando tu nota de voz…</span></div></div>`
+      : `<form id="aiform" class="aiform" autocomplete="off"><textarea id="aiq" class="inp" rows="1" placeholder="Mensaje" ${key ? '' : 'disabled'}>${esc(VOZ.draft)}</textarea>${busy ? `<button class="btn aicirc" type="button" data-act="aiStop" aria-label="Detener">■</button>` : `<button class="btn pri aicirc aisend" type="submit" aria-label="Enviar" data-hastext="1" ${VOZ.draft ? '' : 'hidden'}>➤</button><button class="btn pri aicirc aimicb" type="button" data-act="aiMic" aria-label="Grabar nota de voz" ${VOZ.draft ? 'hidden' : ''}>${MIC}</button>`}</form>`}
+      <label class="sm aispk"><input type="checkbox" id="aispk" ${VOZ.speak ? 'checked' : ''}> Leerme las respuestas en voz alta</label></div>`;
+  return `<div class="aiwrap${view === 'hist' ? ' showcv' : ''}"><aside class="aiside">${convList()}</aside><section class="aimain">${head()}${main}</section></div>`;
 };
 let paintT = 0;
 const paint = () => { const c = $('#aichat'); if (!c) return; const now = Date.now(); if (now - paintT < 60 && busy) { clearTimeout(paint._t); paint._t = setTimeout(paint, 70); return; } paintT = now;
   const atBottom = window.innerHeight + window.scrollY >= document.body.scrollHeight - 160; c.innerHTML = conv.view.map(bubble).join(''); if (atBottom && c.lastElementChild) c.lastElementChild.scrollIntoView({ block: 'end' }); };
 document.addEventListener('input', e => { if (e.target.id === 'aihq') { hq = e.target.value; clearTimeout(window._aihq); window._aihq = setTimeout(() => { const p = e.target.selectionStart; RTM.render(); const n = $('#aihq'); if (n) { n.focus(); n.setSelectionRange(p, p); } }, 250); } });
 
-/* ---------- Voz: dictado (es-MX) y lectura de respuestas ---------- */
+/* ---------- Notas de voz: se graba el audio y un transcriptor profesional (OpenAI) lo pasa a texto ---------- */
 const MIC = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
-const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-const VOZ = RTM.voz = { ok: !!SR, on: false, draft: '', speak: lsGet('aispeak') !== false, byVoice: false, rec: null, silence: null };
-const setDraft = t => { VOZ.draft = t; const ta = $('#aiq'); if (ta) { ta.value = t; ta.scrollTop = ta.scrollHeight; } };
-/* Nota de voz: graba hasta que TÚ le das Enviar (o Detener para revisar el texto). Nunca se envía sola. */
-let recT = null;
-const recUI = () => { const el = $('#airec'); if (!el) return; const sec = Math.floor((Date.now() - VOZ.t0) / 1000); el.textContent = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`; };
-const micStop = (sendIt, discard) => { VOZ.on = false; clearInterval(recT); const r = VOZ.rec; VOZ.rec = null; if (r) { r.onend = null; r.onresult = null; try { r.stop(); } catch {} }
-  if (discard) VOZ.draft = ''; VOZ.draft = (VOZ.draft || '').trim();
-  const q = VOZ.draft; if (sendIt && q) { VOZ.draft = ''; VOZ.byVoice = true; send(q); } else RTM.render(); };
-const listen = () => { const r = new SR(); r.lang = 'es-MX'; r.interimResults = true; r.continuous = true; r.maxAlternatives = 1;
-  const base = VOZ.acc; let fin = '';
-  r.onresult = e => { let tmp = ''; for (let i = e.resultIndex; i < e.results.length; i++) { const t = e.results[i][0].transcript; if (e.results[i].isFinal) fin += t + ' '; else tmp += t; }
-    VOZ.acc = (base + ' ' + fin).replace(/\s+/g, ' ').trim(); setDraft((VOZ.acc + ' ' + tmp).replace(/\s+/g, ' ').trim()); };
-  r.onerror = e => { if (e.error === 'no-speech' || e.error === 'aborted') return; const m = { 'not-allowed': 'Activa el permiso de micrófono para esta app en Ajustes del iPhone.', 'service-not-allowed': 'Activa el permiso de micrófono y el Dictado en Ajustes del iPhone.', 'audio-capture': 'No encontré micrófono.' }[e.error];
-    if (m) { RTM.toast(m); micStop(false); } };
-  // el iPhone corta el dictado tras un silencio: si sigues grabando, se reanuda solo sin perder lo dicho
-  r.onend = () => { if (VOZ.on && VOZ.rec === r) setTimeout(() => { if (VOZ.on) { try { VOZ.rec = listen(); } catch { micStop(false); } } }, 150); };
-  r.start(); return r; };
-const micStart = () => { if (!SR || VOZ.on) return; if (window.speechSynthesis) speechSynthesis.cancel();
-  VOZ.acc = (VOZ.draft || '').trim(); VOZ.on = true; VOZ.t0 = Date.now();
-  try { VOZ.rec = listen(); } catch (e) { VOZ.on = false; VOZ.rec = null; RTM.toast('No se pudo abrir el micrófono'); return; }
-  clearInterval(recT); recT = setInterval(recUI, 500);
+const oaKey = () => lsGet('oaikey');
+const fmtSecs = n => `${Math.floor((n || 0) / 60)}:${String(Math.round(n || 0) % 60).padStart(2, '0')}`;
+const VOZ = RTM.voz = { ok: !!(navigator.mediaDevices && window.MediaRecorder), on: false, draft: '', speak: lsGet('aispeak') !== false, byVoice: false };
+const REC = { on: false, busy: false, t0: 0, rec: null, chunks: [], stream: null, timer: null, secs: () => REC.on ? (Date.now() - REC.t0) / 1000 : 0 };
+const stopStream = () => { try { REC.stream && REC.stream.getTracks().forEach(t => t.stop()); } catch {} REC.stream = null; };
+const recStart = async () => { if (REC.on || REC.busy) return;
+  if (!VOZ.ok) return RTM.toast('Este teléfono no permite grabar desde la app');
+  if (!oaKey()) { view = 'keys'; location.hash = 'ia'; RTM.render(); return RTM.toast('Falta la clave del oído (OpenAI) para entender notas de voz'); }
+  if (window.speechSynthesis) speechSynthesis.cancel();
+  try { REC.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); }
+  catch (e) { return RTM.toast('Dale permiso de micrófono a la app (Ajustes del iPhone → Safari / la app → Micrófono)'); }
+  const mime = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm', 'audio/ogg'].find(t => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t)) || '';
+  REC.chunks = []; REC.rec = new MediaRecorder(REC.stream, mime ? { mimeType: mime } : undefined);
+  REC.rec.ondataavailable = e => { if (e.data && e.data.size) REC.chunks.push(e.data); };
+  REC.rec.start(250); REC.on = true; REC.t0 = Date.now();
+  clearInterval(REC.timer); REC.timer = setInterval(() => { const el = $('#airec'); if (el) el.textContent = fmtSecs(REC.secs()); if (REC.secs() > 600) recFinish(true); }, 250);
   if (RTM.route().base !== 'ia') location.hash = 'ia'; else RTM.render(); };
-A.aiMic = () => { if (!RTM.aiKey()) { location.hash = 'ia'; return RTM.toast('Primero guarda tu clave de IA'); } VOZ.on ? micStop(false) : micStart(); };
-A.aiRecSend = () => micStop(true);
-A.aiRecCancel = () => micStop(false, true);
+const recFinish = sendIt => new Promise(res => { if (!REC.on) return res(); const secs = REC.secs(), r = REC.rec; clearInterval(REC.timer); REC.on = false;
+  r.onstop = async () => { stopStream(); const blob = new Blob(REC.chunks, { type: r.mimeType || 'audio/mp4' }); REC.chunks = [];
+    if (!sendIt || secs < 0.8 || !blob.size) { RTM.render(); if (sendIt && secs < 0.8) RTM.toast('La nota quedó muy corta'); return res(); }
+    REC.busy = true; RTM.render();
+    try { const text = await transcribe(blob); REC.busy = false; if (!text) { RTM.toast('No se escuchó nada en la nota'); RTM.render(); return res(); }
+      VOZ.byVoice = true; send(text, { secs, url: URL.createObjectURL(blob) }); }
+    catch (e) { REC.busy = false; RTM.render(); RTM.toast(e.message); }
+    res(); };
+  try { r.stop(); } catch { stopStream(); RTM.render(); res(); } });
+const vocab = () => { const D = D_(); const names = [...new Set([...D.clients.filter(real).map(c => c.name), ...D.projects.filter(real).map(p => p.name)])].join(', ');
+  return ('Joseph habla de Road to Monopoly, su negocio inmobiliario en México: departamentos, deptos, enganche, mensualidades, apartado, comisiones, vendedores, escrituración, entrega, muebles, diseñadoras, Château Reforma etapa 1 y etapa 2, Wish, University Towers, Torre Alhena. Nombres: ' + names).slice(0, 900); };
+async function transcribe(blob) { const key = oaKey(); const ext = /mp4|m4a|aac/.test(blob.type) ? 'm4a' : /ogg/.test(blob.type) ? 'ogg' : 'webm';
+  for (const model of ['gpt-4o-transcribe', 'whisper-1']) {
+    const fd = new FormData(); fd.append('file', blob, 'nota.' + ext); fd.append('model', model); fd.append('language', 'es'); fd.append('prompt', vocab());
+    let r; try { r = await fetch('https://api.openai.com/v1/audio/transcriptions', { method: 'POST', headers: { Authorization: 'Bearer ' + key }, body: fd }); } catch { throw new Error('Sin internet: no pude mandar la nota de voz'); }
+    const j = await r.json().catch(() => ({}));
+    if (r.ok) return String(j.text || '').trim();
+    if (r.status === 401) throw new Error('La clave del oído (OpenAI) no es válida. Revísala en ⚙︎.');
+    if (r.status === 429) throw new Error('OpenAI dice que no hay saldo o límite alcanzado en tu cuenta.');
+    if (model === 'whisper-1') throw new Error('No pude entender la nota de voz: ' + ((j.error && j.error.message) || r.status)); }
+  return ''; }
+A.aiMic = () => { if (!RTM.aiKey()) { view = 'keys'; location.hash = 'ia'; RTM.render(); return RTM.toast('Primero guarda tu clave de IA'); } REC.on ? recFinish(true) : recStart(); };
+A.aiRecSend = () => recFinish(true);
+A.aiRecCancel = () => recFinish(false);
+A.aiOaSave = () => { const v = ($('#oakin') || {}).value || ''; if (!/^sk-/.test(v.trim()) || /^sk-ant-/.test(v.trim())) return RTM.toast('Esa no parece clave de OpenAI (empieza con sk-, no sk-ant-)'); lsSet('oaikey', v.trim()); RTM.toast('Listo: ya puedo entender tus notas de voz'); view = 'chat'; RTM.render(); };
+const setDraft = t => { VOZ.draft = t; const ta = $('#aiq'); if (ta) ta.value = t; };
 const plain = t => String(t || '').replace(/\|[\s:|-]+\|/g, ' ').replace(/\|/g, ', ').replace(/[*#`_>]/g, '').replace(/\$([\d,]+)\.00\b/g, '$$$1').replace(/\n+/g, '. ').replace(/\s+/g, ' ').trim();
 const speak = t => { if (!window.speechSynthesis || !VOZ.speak) return; speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(plain(t).slice(0, 1500)); u.lang = 'es-MX'; u.rate = 1.05;
   const v = speechSynthesis.getVoices().find(v => /^es[-_]MX/i.test(v.lang)) || speechSynthesis.getVoices().find(v => /^es/i.test(v.lang)); if (v) u.voice = v;
   try { speechSynthesis.speak(u); } catch {} };
 document.addEventListener('change', e => { if (e.target.id === 'aispk') { VOZ.speak = e.target.checked; try { localStorage.setItem('aispeak', JSON.stringify(VOZ.speak)); } catch {} if (!VOZ.speak && window.speechSynthesis) speechSynthesis.cancel(); } });
-document.addEventListener('input', e => { if (e.target.id === 'aiq') VOZ.draft = e.target.value; });
-window.addEventListener('hashchange', () => { if (VOZ.on && RTM.route().base !== 'ia') micStop(false); });
+document.addEventListener('input', e => { if (e.target.id === 'aiq') { VOZ.draft = e.target.value; const has = !!e.target.value.trim(); const sb = $('#aiform .aisend'), mb = $('#aiform .aimicb'); if (sb) sb.hidden = !has; if (mb) mb.hidden = has; e.target.style.height = 'auto'; e.target.style.height = Math.min(e.target.scrollHeight, 160) + 'px'; } });
+window.addEventListener('hashchange', () => { if (REC.on && RTM.route().base !== 'ia') recFinish(false); });
 
-document.addEventListener('submit', e => { if (e.target.id !== 'aiform') return; e.preventDefault(); if (VOZ.on) return micStop(true); const t = $('#aiq'); const q = t.value; t.value = ''; t.blur(); send(q); });
+document.addEventListener('submit', e => { if (e.target.id !== 'aiform') return; e.preventDefault(); if (REC.on) return recFinish(true); const t = $('#aiq'); const q = t.value; t.value = ''; t.blur(); send(q); });
 document.addEventListener('keydown', e => { if (e.target.id === 'aiq' && e.key === 'Enter' && !e.shiftKey && matchMedia('(min-width:900px)').matches) { e.preventDefault(); e.target.form.requestSubmit(); } });
 
 })();

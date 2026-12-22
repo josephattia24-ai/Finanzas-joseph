@@ -11,7 +11,7 @@ RTM.render = () => {
   const ae = document.activeElement;
   if (ae && main.contains(ae) && ['INPUT','TEXTAREA'].includes(ae.tagName)) { pending = true; return; }
   pending = false;
-  { const tm = $('#topmic'); if (tm) { tm.hidden = S.role !== 'admin' || !(RTM.voz && RTM.voz.ok); tm.classList.toggle('on', !!(RTM.voz && RTM.voz.on)); } }
+  { const tm = $('#topmic'); if (tm) { tm.hidden = S.role !== 'admin'; } }
   const r = RTM.route(), V = RTM.V;
   RTM.renderNav();
   const key = r.base === 'mas' ? 'mas' : r.base;
