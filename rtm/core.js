@@ -99,7 +99,7 @@ RTM.can = what => {
 };
 
 /* ---------- capa de datos ---------- */
-RTM.COLS = ['settings','projects','units','clients','clientSensitive','deals','schedules','payments','verifications','commissions','documents','tasks','activity','audit','imports'];
+RTM.COLS = ['aiconv','aimem','settings','projects','units','clients','clientSensitive','deals','schedules','payments','verifications','commissions','documents','tasks','activity','audit','imports'];
 let renderHook = () => {};
 RTM.onChange = f => { renderHook = f; };
 RTM.bump = () => { S.ver++; renderHook(); };

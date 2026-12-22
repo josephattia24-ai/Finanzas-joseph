@@ -425,11 +425,11 @@ RTM.uploadFile = async (file, meta) => {
   await RTM.save('documents', id, {assetId:a.id, url:'/_blob/'+a.id, name:file.name, type:file.type, size:file.size, hash, category:meta.category, status:meta.status||'revision', links:meta.links||[], date:meta.date||RTM.today(), version: prev ? (prev.version||1)+1 : 1, groupId: prev ? (prev.groupId||prev.id) : id, shareable: !!meta.shareable}, file.name);
   if (prev) await RTM.patch('documents', prev.id, {superseded:true, supersededBy:id}, 'Nueva versión');
   return id; };
-A.upload = ({t, id, cat}) => { if (!need('doc')) return; const isProj = t === 'project' || t === 'unit';
+A.upload = ({t, id, cat, prev}) => { if (!need('doc')) return; const isProj = t === 'project' || t === 'unit';
   const same = RTM.D().docsFor(t, id);
   const f = form('Subir archivo', `<div class="f"><label class="fl full">Archivo(s) * — PDF o imagen<input type="file" name="file" multiple accept="application/pdf,image/*" required></label>
     ${Sel('Categoría','category',K.docCat,cat||(isProj?'render':'identificacion'))}${Sel('Estado','status',K.docStatus,'revision')}${F('Fecha del documento','date',RTM.today(),'date')}
-    ${Sel('Es nueva versión de','prevId',{'':'— (documento nuevo)',...Object.fromEntries(same.map(d=>[d.id,`${d.name} · v${d.version||1}`]))},'')}
+    ${Sel('Es nueva versión de','prevId',{'':'— (documento nuevo)',...Object.fromEntries(same.map(d=>[d.id,`${d.name} · v${d.version||1}`]))},prev||'')}
     <label class="ck"><input type="checkbox" name="shareable" ${isProj?'checked':''}> Material comercial compartible (no contiene datos personales)</label></div><div id="upst" class="sm mut" style="margin-top:10px"></div>`, '', 'Subir');
   onSubmit(f, async v => { const files = [...f.querySelector('[name=file]').files]; if (!files.length) throw new Error('Elige un archivo');
     if (v.shareable && ['identificacion','fiscal','domicilio','comprobante_pago','credito'].includes(v.category)) throw new Error('Los documentos personales no pueden marcarse como compartibles');
@@ -437,13 +437,22 @@ A.upload = ({t, id, cat}) => { if (!need('doc')) return; const isProj = t === 'p
     done(files.length>1?`${files.length} archivos subidos`:'Archivo subido'); }); };
 A.docManage = ({id}) => { const d = RTM.get('documents', id), D = RTM.D();
   const versions = RTM.all('documents').filter(x => (x.groupId||x.id) === (d.groupId||d.id)).sort((a,b)=>(b.version||1)-(a.version||1));
-  const f = form('Gestionar documento', `<div class="f">${Sel('Categoría','category',K.docCat,d.category)}${Sel('Estado','status',K.docStatus,d.status)}<label class="ck"><input type="checkbox" name="shareable" ${d.shareable?'checked':''}> Compartible</label>
+  const lk = l => ({client:RTM.clientName, deal:i=>RTM.dealLabel(RTM.get('deals',i)), unit:RTM.unitLabel, project:RTM.projName}[l.t]||(x=>x))(l.id);
+  const f = form('Editar documento', `<div class="f">${F('Nombre','name',d.name||'','text','class="full"')}${F('Fecha del documento','date',d.date||'','date')}${Sel('Categoría','category',K.docCat,d.category)}${Sel('Estado','status',K.docStatus,d.status)}
+    <label class="fl full">Cambiar el archivo (se guarda como nueva versión)<input type="file" name="file" accept="application/pdf,image/*"></label><label class="ck"><input type="checkbox" name="shareable" ${d.shareable?'checked':''}> Compartible</label>
     ${Sel('Vincular también a cliente','addClient',{'':'—',...Object.fromEntries(D.clients.map(c=>[c.id,c.name]))},'')}${Sel('Vincular también a operación','addDeal',{'':'—',...Object.fromEntries(D.deals.map(x=>[x.id,RTM.dealLabel(x)]))},'')}</div>
     <h3 style="margin:14px 0 6px">Versiones</h3><div class="list">${versions.map(x=>`<div><a style="flex:1" href="${esc(x.url)}" target="_blank" rel="noopener">v${x.version||1} · ${esc(x.name)}</a>${x.superseded?pill('Anterior'):pill('Vigente','g')}<span class="sm mut">${fmtD(x.date)}</span></div>`).join('')}</div>
-    <p class="sm mut">Para cargar una versión nueva usa “Subir archivo” y elige “Es nueva versión de”. Las versiones anteriores se conservan.</p>`, d.name);
+    ${(d.links||[]).length>1?`<h3 style="margin:14px 0 6px">Quitar de un expediente</h3>${(d.links||[]).map((l,i)=>`<label class="ck"><input type="checkbox" name="unlink${i}"> Quitar de ${esc(lk(l))}</label>`).join('')}`:''}
+    <label class="ck" style="margin-top:12px"><input type="checkbox" name="remove"> <b>Eliminar este documento</b> (se quita de la app; queda en el historial)</label>
+    <div id="upst" class="sm mut" style="margin-top:8px"></div>`, d.name, 'Guardar cambios');
   onSubmit(f, async v => { if (v.shareable && ['identificacion','fiscal','domicilio','comprobante_pago','credito'].includes(v.category)) throw new Error('Los documentos personales no pueden ser compartibles');
     const links = (d.links||[]).slice(); if (v.addClient && !links.some(l=>l.id===v.addClient)) links.push({t:'client', id:v.addClient}); if (v.addDeal && !links.some(l=>l.id===v.addDeal)) links.push({t:'deal', id:v.addDeal});
-    await RTM.patch('documents', id, {category:v.category, status:v.status, shareable:!!v.shareable, links}, 'Documento actualizado'); done('Documento actualizado'); }); };
+    if (v.remove) { await RTM.patch('documents', id, {superseded:true, removed:true, removedAt:RTM.nowISO()}, 'Documento eliminado'); return done('Documento eliminado'); }
+    const keep = links.filter((l,i) => !v['unlink'+i]); if (!keep.length) throw new Error('El documento debe quedar en al menos un expediente (o márcalo para eliminar)');
+    const file = f.querySelector('[name=file]').files[0];
+    await RTM.patch('documents', id, {name:(v.name||'').trim()||d.name, date:v.date||d.date, category:v.category, status:v.status, shareable:!!v.shareable, links:keep}, 'Documento actualizado');
+    if (file) { $('#upst').textContent = 'Subiendo el archivo nuevo…'; await RTM.uploadFile(file, {category:v.category, status:v.status, date:v.date||RTM.today(), links:keep, prevId:id, shareable:!!v.shareable}); }
+    done(file ? 'Archivo reemplazado' : 'Documento actualizado'); }); };
 
 /* ======================= SEGUIMIENTO ======================= */
 A.newTask = ({t, id}) => { if (!need('task')) return; const D = RTM.D();

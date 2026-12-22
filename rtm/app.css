@@ -233,3 +233,9 @@ body.tabsHide #tabs{transform:translateY(120%);visibility:hidden}
 @keyframes aipulse{0%,100%{box-shadow:0 0 0 0 rgb(192 57 43 / .45)}50%{box-shadow:0 0 0 10px rgb(192 57 43 / 0)}}
 .topmic{width:42px;min-width:42px;padding:0;display:grid;place-items:center}
 .topmic.on{background:#c0392b;color:#fff;border-color:#c0392b;animation:aipulse 1.2s ease-in-out infinite}
+/* Asistente IA: pasos, tarjetas y acciones */
+.aisteps{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}.aisteps span{font-size:11px;color:var(--mut);background:var(--paper2,#efe9dd);border-radius:999px;padding:2px 8px}
+.aicard{margin-top:8px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--bg)}
+.aitools{display:flex;gap:4px;margin-top:6px;opacity:.75}.aitools .btn{padding:2px 8px;min-height:0;font-size:12px}
+.aihead{gap:6px;flex-wrap:wrap}
+.aimsg a{color:var(--g);text-decoration:underline}
