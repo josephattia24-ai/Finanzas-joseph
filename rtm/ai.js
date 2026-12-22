@@ -266,7 +266,13 @@ A.aiDelConv = async ({ id }) => { const c = RTM.get('aiconv', id); if (!(await R
 A.aiDelMem = ({ id }) => { S.db.doc('aimem/' + id).delete(); RTM.toast('Memoria borrada'); };
 A.aiAddMem = () => { const t = ($('#aimemin') || {}).value || ''; if (!t.trim()) return; S.db.doc('aimem/' + RTM.uid('mem')).set({ owner: S.me, text: t.trim().slice(0, 600), kind: 'preferencia', at: RTM.nowISO(), space: 'real' }); RTM.toast('Guardado en memoria'); };
 A.aiDirector = () => send('Modo Director General: con las herramientas (empieza con resumen_director y profundiza en lo importante), dime cómo vamos realmente, qué es lo que más debería preocuparme, qué clientes necesitan mi atención y cuáles son las 3 decisiones más importantes de esta semana. Sé concreto, con cifras y nombres.');
-A.aiKeySave = () => { const v = ($('#aikin') || {}).value || ''; if (!/^sk-ant-/.test(v.trim())) return RTM.toast('Esa clave no parece válida (empieza con sk-ant-)'); lsSet('aikey', v.trim()); RTM.toast('Clave guardada en este dispositivo'); view = 'chat'; RTM.render(); };
+const saveAnyKey = raw => { const v = String(raw || '').trim().replace(/\s+/g, '');
+  if (!v) return RTM.toast('Pega la clave primero');
+  if (/^sk-ant-/.test(v)) { if (RTM.aiKey() === v) return RTM.toast('Esa es la clave del cerebro (Claude) y ya estaba guardada ✓. Para notas de voz falta otra distinta, de OpenAI.'); lsSet('aikey', v); RTM.toast('✓ Clave del cerebro (Claude) guardada'); }
+  else if (/^sk-/.test(v)) { lsSet('oaikey', v); RTM.toast('✓ Clave de notas de voz (OpenAI) guardada'); }
+  else return RTM.toast('Esa no parece una clave. La de Claude empieza con sk-ant- y la de OpenAI con sk-');
+  view = RTM.aiKey() ? 'chat' : 'keys'; RTM.render(); };
+A.aiKeySave = () => saveAnyKey(($('#aikin') || {}).value);
 A.aiKeyDel = () => { try { localStorage.removeItem('aikey'); } catch {} RTM.toast('Clave borrada de este dispositivo'); RTM.render(); };
 
 /* Markdown sencillo → HTML seguro */
@@ -300,11 +306,13 @@ const convList = () => { const cs = convs().filter(c => !hq || norm(c.title + ' 
   return `<button type="button" class="btn sm aicvback" data-act="aiView" data-v="chat">← Volver al chat</button><button type="button" class="btn pri aincv" data-act="aiClear">＋ Nueva conversación</button><input class="inp" id="aihq" placeholder="Buscar…" value="${esc(hq)}">
     ${groups.length ? groups.map(([g, xs]) => `<div class="aicvg">${esc(g)}</div>${xs.slice(0, 50).map(c => `<div class="aicv${c.id === conv.id ? ' on' : ''}"><span data-act="aiLoad" data-id="${esc(c.id)}">${esc(c.title || 'Conversación')}</span><button type="button" class="aicvx" data-act="aiFav" data-id="${esc(c.id)}" aria-label="Favorita">${c.fav ? '★' : '☆'}</button><button type="button" class="aicvx" data-act="aiDelConv" data-id="${esc(c.id)}" aria-label="Borrar">✕</button></div>`).join('')}`).join('') : '<div class="sm mut" style="padding:8px 4px">Aquí van a aparecer tus conversaciones.</div>'}`; };
 const keysCard = () => { const k = RTM.aiKey(), o = oaKey();
-  return `<div class="card aikeys"><h3>Claves</h3><div class="sm mut" style="margin:4px 0 10px">Se guardan solo en este dispositivo.</div>
-    <div class="row" style="margin-bottom:8px"><span style="flex:1"><b>Cerebro (Claude)</b> ${k ? '<span class="pill g">✓ Lista</span>' : '<span class="pill r">Falta</span>'}<div class="sm mut">Empieza con sk-ant-</div></span></div>
-    <div class="row" style="margin-bottom:12px"><input class="inp" id="aikin" type="password" autocomplete="off" placeholder="${k ? 'Pegar otra para cambiarla' : 'sk-ant-…'}" style="flex:1"> ${RTM.btn('Guardar', 'aiKeySave', {}, 'pri')}</div>
-    <div class="row" style="margin-bottom:8px"><span style="flex:1"><b>Oído para notas de voz (OpenAI)</b> ${o ? '<span class="pill g">✓ Lista</span>' : '<span class="pill r">Falta</span>'}<div class="sm mut">Empieza con sk- · la misma de tu app de finanzas si ya la tienes</div></span></div>
-    <div class="row"><input class="inp" id="oakin" type="password" autocomplete="off" placeholder="${o ? 'Pegar otra para cambiarla' : 'sk-…'}" style="flex:1"> ${RTM.btn('Guardar', 'aiOaSave', {}, 'pri')}</div></div>`; };
+  const row = (n, title, sub, ok, id, act, ph) => `<div class="aikey"><div class="row" style="align-items:flex-start"><span class="aikn">${n}</span><span style="flex:1"><b>${title}</b> ${ok ? '<span class="pill g">✓ Guardada</span>' : '<span class="pill r">Falta</span>'}<div class="sm mut">${sub}</div></span></div>
+    <div class="row" style="margin-top:8px"><input class="inp" id="${id}" type="password" autocomplete="off" placeholder="${ok ? 'Ya está guardada · pega otra solo si quieres cambiarla' : ph}" style="flex:1"> ${RTM.btn('Guardar', act, {}, 'pri')}</div></div>`;
+  return `<div class="card aikeys"><h3>Claves del asistente</h3><div class="sm mut" style="margin:4px 0 12px">Son <b>dos claves distintas, de dos compañías distintas</b>. Se guardan solo en este teléfono. No importa en qué casilla pegues cada una: la app reconoce cuál es.</div>
+    ${row(1, 'Cerebro · Claude (Anthropic)', 'Empieza con <b>sk-ant-</b>. Es la que piensa y contesta.', k, 'aikin', 'aiKeySave', 'sk-ant-…')}
+    ${row(2, 'Oído para notas de voz · OpenAI (ChatGPT)', 'Empieza con <b>sk-</b> (sin "ant"). Es la misma que pusiste en tu app de Finanzas para el micrófono. Si no la tienes: platform.openai.com → API keys → Create new secret key.', o, 'oakin', 'aiOaSave', 'sk-…')}
+    ${k && !o ? '<div class="sm" style="margin-top:10px">Mientras no pongas la de OpenAI, puedes escribirle al asistente normalmente; solo las notas de voz necesitan la segunda clave.</div>' : ''}
+    ${k ? `<div class="row" style="margin-top:12px"><span class="sp"></span>${RTM.btn('Volver al chat', 'aiView', { v: 'chat' }, 'sm')}</div>` : ''}</div>`; };
 const head = () => `<div class="aitop"><button type="button" class="btn sm aicvbtn" data-act="aiView" data-v="${view === 'hist' ? 'chat' : 'hist'}">☰ Conversaciones</button><b class="aititle">${esc(conv.title || (conv.view[0] && conv.view[0].text || '').slice(0, 50) || 'Nueva conversación')}</b><span class="sp"></span>
   ${RTM.btn('🧭 Director', 'aiDirector', {}, 'sm')}${RTM.btn('Memoria', 'aiView', { v: view === 'mem' ? 'chat' : 'mem' }, 'sm' + (view === 'mem' ? ' pri' : ''))}${RTM.btn('⚙︎', 'aiView', { v: view === 'keys' ? 'chat' : 'keys' }, 'sm' + (view === 'keys' ? ' pri' : ''))}<button type="button" class="btn sm" data-act="aiClear" aria-label="Nueva conversación">＋</button></div>`;
 let resumed = false;
@@ -373,7 +381,7 @@ async function transcribe(blob) { const key = oaKey(); const ext = /mp4|m4a|aac/
 A.aiMic = () => { if (!RTM.aiKey()) { view = 'keys'; location.hash = 'ia'; RTM.render(); return RTM.toast('Primero guarda tu clave de IA'); } REC.on ? recFinish(true) : recStart(); };
 A.aiRecSend = () => recFinish(true);
 A.aiRecCancel = () => recFinish(false);
-A.aiOaSave = () => { const v = ($('#oakin') || {}).value || ''; if (!/^sk-/.test(v.trim()) || /^sk-ant-/.test(v.trim())) return RTM.toast('Esa no parece clave de OpenAI (empieza con sk-, no sk-ant-)'); lsSet('oaikey', v.trim()); RTM.toast('Listo: ya puedo entender tus notas de voz'); view = 'chat'; RTM.render(); };
+A.aiOaSave = () => saveAnyKey(($('#oakin') || {}).value);
 const setDraft = t => { VOZ.draft = t; const ta = $('#aiq'); if (ta) ta.value = t; };
 const plain = t => String(t || '').replace(/\|[\s:|-]+\|/g, ' ').replace(/\|/g, ', ').replace(/[*#`_>]/g, '').replace(/\$([\d,]+)\.00\b/g, '$$$1').replace(/\n+/g, '. ').replace(/\s+/g, ' ').trim();
 const speak = t => { if (!window.speechSynthesis || !VOZ.speak) return; speechSynthesis.cancel();
