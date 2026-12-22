@@ -89,20 +89,50 @@ V.ia = () => {
   return `<div class="ph"><div><h1>Asistente IA</h1><div class="sub">Pregúntale lo que quieras de tus proyectos, ventas, cobranza y comisiones.</div></div><span class="sp"></span>${msgs.length ? RTM.btn('Nueva conversación', 'aiClear', {}, 'sm gh') : ''}</div>
   ${key ? '' : `<div class="card" style="margin-bottom:12px"><b>Falta tu clave de IA.</b><div class="sm mut" style="margin:4px 0 8px">Es la misma que usas en tu app de finanzas (empieza con sk-ant-). Se guarda solo en este dispositivo.</div><div class="row"><input class="inp" id="aikin" type="password" autocomplete="off" placeholder="sk-ant-…" style="flex:1"> ${RTM.btn('Guardar', 'aiKeySave', {}, 'pri')}</div></div>`}
   <div id="aichat" class="aichat">${msgs.length ? msgs.map(bubble).join('') : `<div class="mut sm" style="margin-bottom:8px">Ejemplos:</div><div class="chips aisug">${SUG.map(s => `<button type="button" data-act="aiAsk" data-q="${esc(s)}">${esc(s)}</button>`).join('')}</div>`}</div>
-  <form id="aiform" class="aiform" autocomplete="off"><textarea id="aiq" class="inp" rows="2" placeholder="Escribe tu pregunta…" ${key ? '' : 'disabled'}></textarea><button class="btn pri" type="submit" ${key && !busy ? '' : 'disabled'}>Preguntar</button></form>`;
+  <div class="aimicbar">${VOZ.ok ? `<span class="sm mut" id="aimicst">${VOZ.on ? 'Escuchando… habla y al terminar se envía solo' : 'Toca el micrófono y pregunta en voz alta'}</span>` : '<span class="sm mut">Para dictar, toca el micrófono del teclado de tu iPhone.</span>'}<span class="sp"></span><label class="sm aispk"><input type="checkbox" id="aispk" ${VOZ.speak ? 'checked' : ''}> Leer respuestas en voz alta</label></div>
+  <form id="aiform" class="aiform" autocomplete="off">${VOZ.ok ? `<button class="btn aimic${VOZ.on ? ' on' : ''}" type="button" data-act="aiMic" aria-label="${VOZ.on ? 'Detener y enviar' : 'Hablar'}" ${key ? '' : 'disabled'}>${VOZ.on ? '■' : MIC}</button>` : ''}<textarea id="aiq" class="inp" rows="2" placeholder="${VOZ.on ? 'Te escucho…' : 'Escribe o dicta tu pregunta…'}" ${key ? '' : 'disabled'}>${esc(VOZ.draft)}</textarea><button class="btn pri" type="submit" ${key && !busy ? '' : 'disabled'}>Preguntar</button></form>`;
 };
 const paint = () => { const c = $('#aichat'); if (!c) return; c.innerHTML = msgs.map(bubble).join(''); c.lastElementChild && c.lastElementChild.scrollIntoView({ block: 'end' }); };
-const send = async q => { q = (q || '').trim(); if (!q || busy) return; busy = true;
+/* ---------- Voz: dictado (es-MX) y lectura de respuestas ---------- */
+const MIC = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const VOZ = RTM.voz = { ok: !!SR, on: false, draft: '', speak: lsGet('aispeak') !== false, byVoice: false, rec: null, silence: null };
+const setDraft = t => { VOZ.draft = t; const ta = $('#aiq'); if (ta) { ta.value = t; ta.scrollTop = ta.scrollHeight; } };
+const micStop = (sendIt) => { const r = VOZ.rec; VOZ.rec = null; clearTimeout(VOZ.silence); if (r) { r.onend = null; try { r.stop(); } catch {} }
+  VOZ.on = false; const q = VOZ.draft.trim(); if (sendIt && q) { VOZ.draft = ''; VOZ.byVoice = true; send(q); } else RTM.render(); };
+const micStart = () => { if (!SR || VOZ.on) return; if (window.speechSynthesis) speechSynthesis.cancel();
+  const r = new SR(); r.lang = 'es-MX'; r.interimResults = true; r.continuous = true; r.maxAlternatives = 1;
+  let fin = '';
+  r.onresult = e => { let tmp = ''; for (let i = e.resultIndex; i < e.results.length; i++) { const t = e.results[i][0].transcript; if (e.results[i].isFinal) fin += t + ' '; else tmp += t; }
+    setDraft((fin + tmp).replace(/\s+/g, ' ').trimStart());
+    clearTimeout(VOZ.silence); VOZ.silence = setTimeout(() => micStop(true), 2200); };
+  r.onerror = e => { const m = { 'not-allowed': 'Activa el permiso de micrófono para esta app en Ajustes del iPhone.', 'service-not-allowed': 'Activa el permiso de micrófono y el dictado en Ajustes del iPhone.', 'no-speech': 'No escuché nada. Vuelve a intentar.', 'audio-capture': 'No encontré micrófono.' }[e.error];
+    if (m) RTM.toast(m); micStop(false); };
+  r.onend = () => { if (VOZ.rec === r) micStop(true); };
+  VOZ.rec = r; VOZ.on = true; VOZ.draft = '';
+  try { r.start(); } catch (e) { VOZ.on = false; VOZ.rec = null; RTM.toast('No se pudo abrir el micrófono'); return; }
+  if (RTM.route().base !== 'ia') location.hash = 'ia'; else RTM.render(); };
+A.aiMic = () => { if (!RTM.aiKey()) { location.hash = 'ia'; return RTM.toast('Primero guarda tu clave de IA'); } VOZ.on ? micStop(true) : micStart(); };
+const plain = t => String(t || '').replace(/\|[\s:|-]+\|/g, ' ').replace(/\|/g, ', ').replace(/[*#`_>]/g, '').replace(/\$([\d,]+)\.00\b/g, '$$$1').replace(/\n+/g, '. ').replace(/\s+/g, ' ').trim();
+const speak = t => { if (!window.speechSynthesis || !VOZ.speak) return; speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(plain(t).slice(0, 1500)); u.lang = 'es-MX'; u.rate = 1.05;
+  const v = speechSynthesis.getVoices().find(v => /^es[-_]MX/i.test(v.lang)) || speechSynthesis.getVoices().find(v => /^es/i.test(v.lang)); if (v) u.voice = v;
+  try { speechSynthesis.speak(u); } catch {} };
+document.addEventListener('change', e => { if (e.target.id === 'aispk') { VOZ.speak = e.target.checked; try { localStorage.setItem('aispeak', JSON.stringify(VOZ.speak)); } catch {} if (!VOZ.speak && window.speechSynthesis) speechSynthesis.cancel(); } });
+document.addEventListener('input', e => { if (e.target.id === 'aiq') VOZ.draft = e.target.value; });
+window.addEventListener('hashchange', () => { if (VOZ.on && RTM.route().base !== 'ia') micStop(false); });
+
+const send = async q => { q = (q || '').trim(); if (!q || busy) return; busy = true; const voice = VOZ.byVoice; VOZ.byVoice = false; VOZ.draft = '';
   msgs.push({ role: 'user', content: q }); const a = { role: 'assistant', content: '' }; msgs.push(a);
   if (RTM.route().base !== 'ia') location.hash = 'ia'; RTM.render(); paint();
   try { await ask(msgs.slice(0, -1).map(m => ({ role: m.role, content: m.content })).slice(-20), t => { a.content = t; paint(); }); }
   catch (e) { a.content = '⚠️ ' + e.message; }
-  busy = false; RTM.render(); paint(); };
+  busy = false; RTM.render(); paint(); if (voice && !a.content.startsWith('⚠️')) speak(a.content); };
 A.aiAsk = d => send(d.q);
 A.aiOpen = () => { location.hash = 'ia'; };
 A.aiClear = () => { msgs.length = 0; RTM.render(); };
 A.aiKeySave = () => { const v = ($('#aikin') || {}).value || ''; if (!/^sk-ant-/.test(v.trim())) return RTM.toast('Esa clave no parece válida (empieza con sk-ant-)'); try { localStorage.setItem('aikey', JSON.stringify(v.trim())); } catch {} RTM.toast('Clave guardada en este dispositivo'); RTM.render(); };
 A.aiKeyDel = () => { try { localStorage.removeItem('aikey'); } catch {} RTM.toast('Clave borrada de este dispositivo'); RTM.render(); };
-document.addEventListener('submit', e => { if (e.target.id !== 'aiform') return; e.preventDefault(); const t = $('#aiq'); const q = t.value; t.value = ''; t.blur(); send(q); });
+document.addEventListener('submit', e => { if (e.target.id !== 'aiform') return; e.preventDefault(); if (VOZ.on) return micStop(true); const t = $('#aiq'); const q = t.value; t.value = ''; t.blur(); send(q); });
 document.addEventListener('keydown', e => { if (e.target.id === 'aiq' && e.key === 'Enter' && !e.shiftKey && matchMedia('(min-width:900px)').matches) { e.preventDefault(); e.target.form.requestSubmit(); } });
 })();

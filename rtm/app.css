@@ -225,3 +225,11 @@ body.auth.navmin #app,body.auth #app{grid-template-columns:minmax(0,1fr)!importa
 /* Barra inferior: se esconde al bajar y regresa al subir (más espacio y sin que se quede flotando a media pantalla) */
 #tabs{transition:transform .22s ease, visibility .22s}
 body.tabsHide #tabs{transform:translateY(120%);visibility:hidden}
+/* Asistente IA: micrófono */
+.aimicbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 4px}
+.aispk{display:flex;align-items:center;gap:6px;cursor:pointer;color:var(--mut)}
+.aimic{width:48px;min-width:48px;height:48px;padding:0;border-radius:50%;display:grid;place-items:center;font-size:16px}
+.aimic.on{background:#c0392b;color:#fff;border-color:#c0392b;animation:aipulse 1.2s ease-in-out infinite}
+@keyframes aipulse{0%,100%{box-shadow:0 0 0 0 rgb(192 57 43 / .45)}50%{box-shadow:0 0 0 10px rgb(192 57 43 / 0)}}
+.topmic{width:42px;min-width:42px;padding:0;display:grid;place-items:center}
+.topmic.on{background:#c0392b;color:#fff;border-color:#c0392b;animation:aipulse 1.2s ease-in-out infinite}

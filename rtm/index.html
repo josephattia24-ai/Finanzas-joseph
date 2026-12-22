@@ -10,13 +10,13 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="RTM">
 <meta name="robots" content="noindex,nofollow">
-<script>(function(){var V='202612211935';try{fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():V}).then(function(t){t=(t||'').trim();if(t&&t!==V&&sessionStorage.getItem('rtm-upd')!==t){sessionStorage.setItem('rtm-upd',t);location.replace(location.pathname+'?u='+t+location.hash)}}).catch(function(){})}catch(e){}})();</script>
+<script>(function(){var V='202612221045';try{fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():V}).then(function(t){t=(t||'').trim();if(t&&t!==V&&sessionStorage.getItem('rtm-upd')!==t){sessionStorage.setItem('rtm-upd',t);location.replace(location.pathname+'?u='+t+location.hash)}}).catch(function(){})}catch(e){}})();</script>
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" type="image/png" href="icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css?v=202612211935">
+<link rel="stylesheet" href="app.css?v=202612221045">
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>
 <body>
@@ -31,6 +31,7 @@
       <button class="btn gh navbtn" type="button" data-act="navToggle" aria-label="Mostrar u ocultar menú">☰</button>
       <div class="brand m" data-go="inicio"><div class="logo sm" id="logoSlotM">RTM</div></div>
       <div class="search"><input id="q" type="search" placeholder="Buscar cliente, teléfono, proyecto, depto…" autocomplete="off"><div id="qres" hidden></div></div>
+      <button class="btn gh topmic" id="topmic" type="button" data-act="aiMic" aria-label="Preguntar al asistente con la voz" hidden><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
       <button class="btn pri" id="quick" type="button">＋ <span class="hide-s">Registrar</span></button>
     </header>
     <div id="banner"></div>
@@ -40,16 +41,16 @@
 </div>
 <div id="modal" hidden><div class="sheet" role="dialog" aria-modal="true"><div id="mbody"></div></div></div>
 <div id="toast" hidden></div>
-<script src="vendor/supabase.js?v=202612211935"></script>
-<script src="config.js?v=202612211935"></script>
-<script src="backend.js?v=202612211935"></script>
-<script src="core.js?v=202612211935"></script>
-<script src="ui.js?v=202612211935"></script>
-<script src="views.js?v=202612211935"></script>
-<script src="forms.js?v=202612211935"></script>
-<script src="imports.js?v=202612211935"></script>
-<script src="ai.js?v=202612211935"></script>
-<script src="admin.js?v=202612211935"></script>
-<script src="main.js?v=202612211935"></script>
+<script src="vendor/supabase.js?v=202612221045"></script>
+<script src="config.js?v=202612221045"></script>
+<script src="backend.js?v=202612221045"></script>
+<script src="core.js?v=202612221045"></script>
+<script src="ui.js?v=202612221045"></script>
+<script src="views.js?v=202612221045"></script>
+<script src="forms.js?v=202612221045"></script>
+<script src="imports.js?v=202612221045"></script>
+<script src="ai.js?v=202612221045"></script>
+<script src="admin.js?v=202612221045"></script>
+<script src="main.js?v=202612221045"></script>
 </body>
 </html>
