@@ -271,13 +271,19 @@
     if (NAV[0].items.some((i) => i[0] === v)) return true; // internos pueden ver como inversionista
     return NAV.some((g) => g.roles.includes(st.role) && g.items.some((i) => i[0] === v)) || (U.has('direccion') && v !== '');
   };
+  // Menú lateral que se encoge al entrar a una sección (igual que en Road to Monopoly). En la pantalla
+  // principal del perfil se ve completo; el botón ☰ lo abre o cierra a mano hasta cambiar de sección.
+  let navFor = null;
+  const navAuto = () => { const k = st.role + '|' + st.view; if (k === navFor) return; navFor = k; document.body.classList.toggle('navmin', st.view !== (DEFAULT[st.role] || 'inicio')); };
+  U.act('navToggle', () => document.body.classList.toggle('navmin'));
   function renderNav() {
+    navAuto();
     const groups = NAV.filter((g) => g.roles.includes(st.role));
     if (st.role !== 'inversionista' && U.internal()) groups.push({ g: 'Vista del inversionista', items: [['inicio', 'Inicio', 'home'], ['portafolio', 'Mi portafolio', 'grid'], ['movimientos', 'Movimientos', 'swap'], ['simulador', 'Simulador', 'target'], ['estado', 'Estado de cuenta', 'receipt']] });
     const seen = new Set();
     $('#nav').innerHTML = groups.map((g) => `<div class="grp">${esc(g.g)}</div>` + g.items.filter((i) => { const k = g.g + i[0]; if (seen.has(k)) return false; seen.add(k); return true; })
-      .map(([id, label, ic]) => `<button data-go="${id}" class="${st.view === id ? 'on' : ''}">${icon(ic)}<span>${esc(t(label))}</span></button>`).join('')).join('')
-      + `<div class="sp"></div><div class="small" style="color:#8E9BB0;padding:16px 10px 0">Datos: ${esc(Store.mode)}${Store.mode === 'local' ? ' (solo este navegador)' : ''}</div>`;
+      .map(([id, label, ic]) => `<button data-go="${id}" class="${st.view === id ? 'on' : ''}" title="${esc(t(label))}" aria-label="${esc(t(label))}">${icon(ic)}<span>${esc(t(label))}</span></button>`).join('')).join('')
+      + `<div class="sp"></div><div class="small sidefoot" style="color:#8E9BB0;padding:16px 10px 0">Datos: ${esc(Store.mode)}${Store.mode === 'local' ? ' (solo este navegador)' : ''}</div>`;
     const tabs = MOBILE_TABS[st.role] || [];
     $('#mtab').innerHTML = tabs.map(([id, label, ic]) => `<button data-go="${id}" class="${st.view === id ? 'on' : ''}" aria-label="${esc(label)}">${icon(ic)}<span>${esc(t(label))}</span></button>`).join('') + `<button data-act="menu" aria-label="Más secciones">${icon('list')}<span>Más</span></button>`;
   }
