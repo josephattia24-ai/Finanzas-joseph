@@ -145,7 +145,8 @@ async function avisoEnviar(){
   const a = avisoCfg(); if (!a || !AV.lines.length) return; const L = AV.lines.splice(0); clearTimeout(AV.t);
   let nom = ''; try { const me = S.user && S.user.me ? await S.user.me() : null; nom = me && me.name ? String(me.name).split(/[\s@]/)[0] : ''; } catch(e) {}
   const n = L.length, msg = L.slice(0,10).join('\n') + (n > 10 ? `\n… y ${n-10} más` : '');
-  try { await fetch('https://ntfy.sh', { method:'POST', keepalive:true, headers:{'Content-Type':'application/json'}, body: JSON.stringify({ topic:a.topic, title:`${nom||'Tu secretaria'} hizo ${n} cambio${n===1?'':'s'} en Road to Monopoly`, message:msg, click:location.origin+location.pathname, tags:['memo'] }) }); } catch(e) { AV.lines.unshift(...L); }
+  const u = 'https://ntfy.sh/' + encodeURIComponent(a.topic) + '?title=' + encodeURIComponent(`${nom||'Tu secretaria'} hizo ${n} cambio${n===1?'':'s'} en Road to Monopoly`) + '&tags=memo&click=' + encodeURIComponent(location.origin+location.pathname);
+  try { await fetch(u, { method:'POST', body:msg, keepalive:true }); } catch(e) { try { await fetch(u, { method:'POST', body:msg, mode:'no-cors', keepalive:true }); } catch(_) { AV.lines.unshift(...L); } }
 }
 document.addEventListener('visibilitychange', () => { if (document.hidden && AV.lines.length) avisoEnviar(); });
 addEventListener('pagehide', () => { if (AV.lines.length) avisoEnviar(); });

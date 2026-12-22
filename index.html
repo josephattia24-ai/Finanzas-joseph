@@ -92,7 +92,7 @@ a{color:var(--gd)}
 </head>
 <body>
 <div id="app"></div>
-<script>(function(){var V='202612211415';function chk(){try{fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():V}).then(function(t){t=(t||'').trim();if(t&&t!==V&&sessionStorage.getItem('fin-upd')!==t){sessionStorage.setItem('fin-upd',t);var u=new URL(location.href);u.searchParams.set('v',t);location.replace(u.toString())}}).catch(function(){})}catch(e){}}chk();document.addEventListener('visibilitychange',function(){if(!document.hidden)chk()})})();</script>
+<script>(function(){var V='202612211935';function chk(){try{fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():V}).then(function(t){t=(t||'').trim();if(t&&t!==V&&sessionStorage.getItem('fin-upd')!==t){sessionStorage.setItem('fin-upd',t);var u=new URL(location.href);u.searchParams.set('v',t);location.replace(u.toString())}}).catch(function(){})}catch(e){}}chk();document.addEventListener('visibilitychange',function(){if(!document.hidden)chk()})})();</script>
 <script>
 'use strict';
 /* ===== Configuración ===== */
@@ -1445,7 +1445,9 @@ async function asistCrear(email){
   S.cfg.asist = { ...ref, email }; await saveCfg(); return S.cfg.asist;
 }
 function avisoTopic(){ if (!S.cfg) return null; if (!S.cfg.aviso) { S.cfg.aviso = 'finanzas-joseph-' + rnd(12).replace(/[^A-Za-z0-9]/g,'x'); saveCfg().catch(()=>{}); } return S.cfg.aviso; }
-async function avisar(topic, texto){ if (!topic || DEMO) return; try { await fetch('https://ntfy.sh/' + encodeURIComponent(topic), { method:'POST', body:texto, headers:{ 'Title':'Finanzas', 'Tags':'moneybag' } }); } catch(e) {} }
+// Aviso simple (sin encabezados extra) para que Safari/iPhone no lo bloquee; si falla, se reintenta de otra forma
+async function avisar(topic, texto, titulo){ if (!topic || DEMO) return; const u = 'https://ntfy.sh/' + encodeURIComponent(topic) + '?title=' + encodeURIComponent(titulo || 'Finanzas') + '&tags=moneybag';
+  try { await fetch(u, { method:'POST', body:texto, keepalive:true }); } catch(e) { try { await fetch(u, { method:'POST', body:texto, mode:'no-cors', keepalive:true }); } catch(_) {} } }
 const asistLink = ref => `${REDIRECT}?a=${encodeURIComponent(ref.d)}.${encodeURIComponent(ref.i)}`;
 
 /* Pantalla de la asistente: solo captura */
