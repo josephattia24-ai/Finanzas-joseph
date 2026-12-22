@@ -74,3 +74,8 @@ Next.js + TypeScript + PostgreSQL (Supabase) con Row Level Security por titular/
 ## v0.5 (21-dic-2026)
 - Primeros datos reales cargados desde Excel directamente en la base privada (no en este repositorio).
 - Nuevo: balance de la adquisición por proyecto, fee de un proyecto repartido entre socios específicos, cuotas "Por definir calendario" con alerta, término forzoso en contratos, categoría en CRM.
+
+## v0.6 (21-dic-2026)
+- Decisión de los socios: los tres directores pueden hacer todo; segunda firma apagada (se puede volver a activar en Configuración → Reglas de autorización).
+- Bitácora convertida en "Historial de cambios": cambios en los datos (quién, cuándo, antes y después, deshacer con registros ligados), cambios a la app (commits de GitHub) y acciones registradas.
+- Menú lateral encogido en todas las pantallas grandes; botón ☰ para abrirlo.

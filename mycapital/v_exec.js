@@ -320,10 +320,108 @@
   U.act('repXlsx', () => { const [n, fn] = REPORTS[rep]; const r = fn(); return U.xlsx(n + '.xlsx', [{ name: n, cols: r.cols, rows: r.rows }]); });
   U.act('repCsv', () => { const [n, fn] = REPORTS[rep]; const r = fn(); return U.download(n + '.csv', U.toCSV(r.cols, r.rows), 'text/csv'); });
 
-  /* ---------- Bitácora ---------- */
-  U.view('bitacora', { title: 'Bitácora', render() {
-    const l = Store.all('audit').sort((a, b) => b.at.localeCompare(a.at)).slice(0, 300);
-    return `<div class="card"><h3>Registro de actividad <span class="small mut">Quién, qué, cuándo</span></h3>${U.table([{ h: 'Fecha y hora', f: (a) => esc(new Date(a.at).toLocaleString('es-MX')) }, { h: 'Usuario', f: (a) => esc(U.userName(a.userId)) }, { h: 'Acción', f: (a) => esc(a.action) }, { h: 'Detalle', f: (a) => esc(a.detail) }], l)}</div>`; } });
+  U.act('toggleDual', async () => { U.requireOperate(); const s = Store.get('settings', 'general'); s.dualAuth = !U.dual(); await Store.put('settings', s); await U.log(s.dualAuth ? 'Activó la segunda firma' : 'Apagó la segunda firma', ''); U.toast(s.dualAuth ? 'Segunda firma activada' : 'Segunda firma apagada'); U.render(true); });
+  /* ---------- Historial de cambios ----------
+     Datos: cada versión que guarda la base (tabla docs_history, la llena un trigger: no se puede saltar).
+     App: los cambios publicados al código (historial de GitHub). Los tres directores pueden hacer todo;
+     aquí se ve quién hizo qué, el antes y el después, y se puede deshacer. */
+  const H = { tab: 'datos', rows: null, loading: false, err: '', who: {}, app: null, appErr: '', limit: 300, fWho: '', fCol: '' };
+  const COL_LABEL = { payments: 'Pago', investors: 'Inversionista', holdings: 'Participación', installments: 'Cuota', allocations: 'Aplicación de pago', expenses: 'Gasto', leases: 'Contrato', projects: 'Proyecto', prospects: 'Plaza', tasks: 'Pendiente', crm: 'Contacto CRM', closings: 'Cierre', distlines: 'Distribución', banktx: 'Movimiento bancario', imports: 'Importación', corp: 'Utilidad MY CAPITAL', agreements: 'Acuerdo', settings: 'Configuración', docs: 'Documento', tickets: 'Solicitud', opps: 'Oportunidad', oppEvents: 'Evento de oportunidad', users: 'Usuario' };
+  const FIELD = { name: 'Nombre', amountC: 'Monto', date: 'Fecha', due: 'Vence', status: 'Estado', investorId: 'Inversionista', projectId: 'Proyecto', propertyId: 'Proyecto', units: 'Puntos', pricePerUnitC: 'Precio por punto', category: 'Categoría', supplier: 'Proveedor', desc: 'Descripción', notes: 'Notas', note: 'Nota', title: 'Título', owner: 'Responsable', tenant: 'Inquilino', rentC: 'Renta', maintC: 'Mantenimiento', depositC: 'Depósito', start: 'Inicio', end: 'Fin', bank: 'Cuenta bancaria', email: 'Correo', phone: 'Teléfono', ref: 'Referencia', approvedBy: 'Autorizó', preparedBy: 'Preparó', ivaC: 'IVA', kind: 'Tipo', reason: 'Motivo', inputs: 'Datos del análisis', split: 'Reparto', partners: 'Socios', areas: 'Áreas', dualAuth: 'Doble autorización', acquisitionC: 'Precio de compra', acqCosts: 'Gastos de adquisición', totalUnits: 'Puntos totales', unitPriceC: 'Precio por punto', areaM2: 'm²' };
+  const SKIP = new Set(['createdAt', 'updatedAt', 'id']);
+  const hv = (k, x) => { if (x == null || x === '') return '—'; if (typeof x === 'number' && /C$/.test(k)) return U.fmtPlain(x); if (k === 'investorId') return U.invName(x); if (k === 'projectId' || k === 'propertyId') return U.projName(x); if (k === 'approvedBy' || k === 'preparedBy') return U.userName(x); if (typeof x === 'boolean') return x ? 'Sí' : 'No'; if (typeof x === 'object') return JSON.stringify(x).slice(0, 140); return String(x); };
+  const what = (c, d) => { d = d || {}; const amt = d.amountC != null ? ' de ' + U.fmtPlain(d.amountC) : '';
+    switch (c) {
+      case 'payments': return `un pago${amt} de ${U.invName(d.investorId)}`;
+      case 'investors': return `al inversionista ${d.name || ''}`;
+      case 'holdings': return `la participación de ${U.invName(d.investorId)} en ${U.projName(d.projectId)} (${d.units || 0} pts)`;
+      case 'installments': return `una cuota${amt} de ${U.invName(d.investorId)}`;
+      case 'allocations': return `la aplicación de un pago${amt}`;
+      case 'expenses': return `el gasto ${d.category || ''}${amt} · ${U.projName(d.projectId)}`;
+      case 'leases': return `el contrato de ${d.tenant || ''}`;
+      case 'projects': return `el proyecto ${d.name || ''}`;
+      case 'prospects': return `la plaza ${d.name || ''}`;
+      case 'tasks': return `el pendiente "${d.title || ''}"`;
+      case 'crm': return `el contacto ${d.name || ''}`;
+      case 'closings': return `el cierre ${d.period || ''} de ${U.projName(d.projectId)}`;
+      case 'settings': return 'la configuración';
+      default: return `${(COL_LABEL[c] || c).toLowerCase()} ${d.name || d.title || ''}`;
+    } };
+  const VERB = { insert: 'registró', update: 'modificó', delete: 'borró' };
+  const diff = (a, b) => { a = a || {}; b = b || {}; return [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => !SKIP.has(k) && JSON.stringify(a[k]) !== JSON.stringify(b[k])); };
+  async function loadHist() {
+    if (H.loading) return; H.loading = true; H.err = '';
+    try {
+      const sb = window.MC_STANDALONE.sb;
+      const { data, error } = await sb.from('docs_history').select('hid,col,id,op,data,at,by').order('hid', { ascending: false }).limit(H.limit);
+      if (error) throw error;
+      try { (await window.MC_STANDALONE.profiles()).forEach((p) => (H.who[p.user_id] = p.name || p.email)); } catch (e) { /* sin permiso para ver perfiles */ }
+      H.rows = data.filter((r) => !/^mc_(audit|inventory)$/.test(r.col)).map((r) => ({ ...r, c: r.col.replace(/^mc_/, '') }));
+      const seen = new Map(); // versión anterior de cada registro dentro de lo cargado (la lista va de nuevo a viejo)
+      for (let i = H.rows.length - 1; i >= 0; i--) { const r = H.rows[i], k = r.col + '|' + r.id; r.prev = seen.get(k) || null; seen.set(k, r); }
+    } catch (e) { H.err = e.message || String(e); }
+    H.loading = false; U.render();
+  }
+  async function loadApp() {
+    try { const r = await fetch('https://api.github.com/repos/josephattia24-ai/Finanzas-joseph/commits?path=mycapital&per_page=60'); if (!r.ok) throw new Error('GitHub respondió ' + r.status);
+      H.app = (await r.json()).map((c) => ({ at: c.commit.author.date, who: c.commit.author.name, msg: c.commit.message, url: c.html_url })); } catch (e) { H.appErr = 'No se pudo leer el historial de la app: ' + e.message; H.app = []; }
+    U.render();
+  }
+  const whoName = (r) => (r.by ? H.who[r.by] || 'Usuario ' + r.by.slice(0, 6) : 'Carga del sistema');
+  U.view('bitacora', { title: 'Historial de cambios', render() {
+    const standalone = !!window.MC_STANDALONE;
+    const tabs = `<div class="tabs">${[['datos', 'Cambios en los datos'], ['app', 'Cambios a la app'], ['acciones', 'Acciones registradas']].filter((t) => standalone || t[0] !== 'datos').map(([k, l]) => `<button data-act="hTab" data-k="${k}" class="${H.tab === k ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+    const intro = `<p class="small mut mb">Los tres directores pueden hacer todo. Aquí queda quién hizo cada cambio, cuándo, cómo estaba antes y cómo quedó, para encontrar y corregir cualquier error.</p>`;
+    if (!standalone && H.tab === 'datos') H.tab = 'acciones';
+    if (H.tab === 'app') {
+      if (!H.app) { loadApp(); return intro + tabs + '<div class="card mut">Cargando…</div>'; }
+      return intro + tabs + (H.appErr ? `<div class="pend mb">${esc(H.appErr)}</div>` : '') + `<div class="card"><h3>Cambios publicados a la app</h3><div class="list">${H.app.map((c) => `<div class="prow"><span class="ptxt"><b>${esc(c.who)}</b> · ${esc(c.msg.split('\n')[0])}<div class="small mut">${esc(new Date(c.at).toLocaleString('es-MX'))}</div></span><a class="btn sm pbtn" href="${esc(c.url)}" target="_blank" rel="noopener">Ver</a></div>`).join('') || '<div class="mut">Sin cambios</div>'}</div><p class="small mut mt">Cualquier cambio a la app se puede regresar: pídeselo a Claude con la fecha o la descripción.</p></div>`;
+    }
+    if (H.tab === 'acciones') {
+      const l = Store.all('audit').sort((a, b) => b.at.localeCompare(a.at)).slice(0, 300);
+      return intro + tabs + `<div class="card"><h3>Acciones registradas por la app</h3>${U.table([{ h: 'Fecha y hora', f: (a) => esc(new Date(a.at).toLocaleString('es-MX')) }, { h: 'Usuario', f: (a) => esc(U.userName(a.userId)) }, { h: 'Acción', f: (a) => esc(a.action) }, { h: 'Detalle', f: (a) => esc(a.detail) }], l)}</div>`;
+    }
+    if (!H.rows) { loadHist(); return intro + tabs + `<div class="card mut">${H.err ? esc(H.err) : 'Cargando historial…'}</div>`; }
+    const people = [...new Set(H.rows.map(whoName))]; const cols = [...new Set(H.rows.map((r) => r.c))];
+    const rows = H.rows.filter((r) => (!H.fWho || whoName(r) === H.fWho) && (!H.fCol || r.c === H.fCol));
+    const filt = `<div class="row mb"><select class="sel" data-chg="hWho" style="width:auto"><option value="">Todas las personas</option>${people.map((p) => `<option ${p === H.fWho ? 'selected' : ''}>${esc(p)}</option>`).join('')}</select><select class="sel" data-chg="hCol" style="width:auto"><option value="">Todo</option>${cols.map((c) => `<option value="${esc(c)}" ${c === H.fCol ? 'selected' : ''}>${esc(COL_LABEL[c] || c)}</option>`).join('')}</select><span class="sp"></span><button class="btn sm" data-act="hReload">Actualizar</button></div>`;
+    return intro + tabs + filt + `<div class="card"><div class="list">${rows.slice(0, 200).map((r) => { const d = r.op === 'delete' ? r.data : r.data; const ch = r.op === 'update' ? diff(r.prev && r.prev.data, r.data) : [];
+      return `<div class="prow"><span class="ptxt"><b>${esc(whoName(r))}</b> ${VERB[r.op] || r.op} ${esc(what(r.c, d))}${r.op === 'update' && r.prev ? `<div class="small mut">Cambió: ${esc(ch.map((k) => FIELD[k] || k).join(', ') || 'sin diferencias visibles')}</div>` : ''}<div class="small mut">${esc(new Date(r.at).toLocaleString('es-MX'))}</div></span><button class="btn sm pbtn" data-act="hOpen" data-h="${r.hid}">Ver</button></div>`; }).join('') || '<div class="mut">Sin cambios</div>'}</div>
+      ${H.rows.length >= H.limit - 5 ? `<button class="btn sm mt" data-act="hMore">Cargar más</button>` : ''}</div>`;
+  } });
+  U.act('hTab', (el) => { H.tab = el.dataset.k; U.render(true); });
+  U.act('hReload', () => { H.rows = null; H.app = null; U.render(true); });
+  U.act('hMore', () => { H.limit += 300; H.rows = null; U.render(true); });
+  U.act('chg_hWho', (el) => { H.fWho = el.value; U.render(true); });
+  U.act('chg_hCol', (el) => { H.fCol = el.value; U.render(true); });
+  U.act('hOpen', async (el) => {
+    const r = H.rows.find((x) => String(x.hid) === el.dataset.h); if (!r) return;
+    if (r.op === 'update' && !r.prev) { // versión anterior fuera de lo cargado: se pide a la base
+      const { data } = await window.MC_STANDALONE.sb.from('docs_history').select('hid,data').eq('col', r.col).eq('id', r.id).lt('hid', r.hid).order('hid', { ascending: false }).limit(1);
+      r.prev = data && data[0] ? { data: data[0].data } : { data: null };
+    }
+    const before = r.op === 'insert' ? null : r.op === 'delete' ? r.data : r.prev && r.prev.data;
+    const after = r.op === 'delete' ? null : r.data;
+    const keys = r.op === 'update' ? diff(before, after) : Object.keys((after || before) || {}).filter((k) => !SKIP.has(k));
+    const table = `<div class="scroll"><table><thead><tr><th>Dato</th><th>Antes</th><th>Después</th></tr></thead><tbody>${keys.map((k) => `<tr><td>${esc(FIELD[k] || k)}</td><td>${esc(hv(k, before && before[k]))}</td><td><b>${esc(hv(k, after && after[k]))}</b></td></tr>`).join('')}</tbody></table></div>`;
+    const cur = Store.get(r.c, r.id);
+    const undoTxt = r.op === 'insert' ? 'Deshacer: borrar este registro' : r.op === 'delete' ? 'Deshacer: recuperar este registro' : 'Deshacer: regresar a como estaba antes';
+    const later = cur && after && JSON.stringify(diff(cur, after)) !== '[]';
+    const canUndo = U.canOperate() && r.c !== 'users' && (r.op !== 'update' || before);
+    U.form({ title: `${whoName(r)} ${VERB[r.op] || r.op} ${what(r.c, after || before)}`, intro: `<p class="small mut">${esc(new Date(r.at).toLocaleString('es-MX'))} · ${esc(COL_LABEL[r.c] || r.c)}</p>${table}${later ? '<div class="pend mt">Este registro se volvió a cambiar después. Si deshaces, se pierden también esos cambios posteriores.</div>' : ''}${canUndo ? '' : '<p class="small mut mt">Este cambio no se puede deshacer desde aquí.</p>'}`,
+      fields: [], submit: canUndo ? undoTxt : 'Cerrar', danger: canUndo,
+      onSubmit: async () => { if (!canUndo) return;
+        // Registros que dependen de este (aplicaciones de un pago, cuotas de una participación, líneas de un cierre)
+        // se quitan o se recuperan junto con él para que los saldos no queden descuadrados.
+        const KIDS = { payments: [['allocations', 'paymentId']], holdings: [['installments', 'holdingId']], installments: [['allocations', 'installmentId']], closings: [['distlines', 'closingId']] };
+        let extra = 0;
+        const dropKids = async (c, id) => { for (const [kc, fk] of KIDS[c] || []) for (const k of Store.where(kc, (x) => x[fk] === id)) { await dropKids(kc, k.id); await Store.del(kc, k.id); extra++; } };
+        const restoreKids = async (c, id) => { for (const [kc, fk] of KIDS[c] || []) for (const h of H.rows.filter((x) => x.c === kc && x.op === 'delete' && x.data && x.data[fk] === id && !Store.get(kc, x.id))) { await Store.put(kc, JSON.parse(JSON.stringify(h.data))); extra++; await restoreKids(kc, h.id); } };
+        if (r.op === 'insert') { await dropKids(r.c, r.id); await Store.del(r.c, r.id); }
+        else { await Store.put(r.c, JSON.parse(JSON.stringify(before))); if (r.op === 'delete') await restoreKids(r.c, r.id); }
+        await U.log('Deshizo un cambio', `${whoName(r)} ${VERB[r.op]} ${what(r.c, after || before)} (${new Date(r.at).toLocaleString('es-MX')})`);
+        H.rows = null; U.toast(`Cambio deshecho${extra ? ` (y ${extra} registro${extra > 1 ? 's' : ''} ligado${extra > 1 ? 's' : ''})` : ''}. Quedó registrado en el historial.`); } });
+  });
 
   /* ---------- Pruebas del sistema ---------- */
   let testRes = null;
@@ -357,6 +455,7 @@
       ${U.SA() ? `<div class="card"><h3>Usuarios con acceso <button class="btn sm" data-act="loadProfiles">Actualizar</button></h3><div id="profList"><p class="small mut">Cargando…</p></div><p class="small mut">Cada persona crea su cuenta desde la pantalla de inicio de sesión ("Crear cuenta"); aquí le asignas sus perfiles. Los permisos se validan en el servidor: un inversionista solo puede leer sus propios registros.</p></div>` : ''}
       <div class="card" style="${U.SA() ? 'display:none' : ''}"><h3>Usuarios y perfiles <button class="btn sm" data-act="addUser">Agregar</button></h3>${U.table([{ h: 'Usuario', f: (u) => esc(u.name) }, { h: 'Perfiles', f: (u) => (u.roles || []).map((r) => U.ROLE_LABEL[r]).join(', ') }, { h: 'Inversionista', f: (u) => esc(u.investorId ? U.invName(u.investorId) : '—') }], Store.all('users'))}<p class="small mut">Moneda: MXN · Idioma: español de México · Zona horaria: America/Mexico_City.</p></div>
       <div class="card"><h3>Áreas y responsables <button class="btn sm" data-act="editAreas">Editar</button></h3>${U.table([{ h: 'Área', f: (x) => esc(x[1].label) }, { h: 'Responsable', f: (x) => esc(x[1].owner || '—') }], Object.entries((set.areas || {})))}<p class="small mut">Los pendientes automáticos se reparten según esta tabla.</p></div>
+      <div class="card"><h3>Reglas de autorización</h3><div class="list"><div class="prow"><span class="ptxt"><b>Segunda firma</b> ${U.dual() ? tag('Activa') : '<span class="tag">Apagada</span>'}<div class="small mut">${U.dual() ? 'Los cierres, gastos y cambios de cuenta bancaria los autoriza un director distinto al que los captura.' : 'Cualquier director puede capturar y autorizar todo. Cada cambio queda en el Historial de cambios con su nombre.'}</div></span>${U.has('direccion') ? `<button class="btn sm pbtn" data-act="toggleDual">${U.dual() ? 'Apagar' : 'Activar'}</button>` : ''}</div></div></div>
       <div class="card"><h3>Datos</h3><p class="small mut">Base: ${esc(Store.mode)} · ${Store.COLLS.map((c) => Store.all(c).length).reduce((a, b) => a + b, 0)} registros.</p><div class="row"><button class="btn sm" data-act="backup">Descargar respaldo (JSON)</button>${set.demo && U.has('direccion') ? '<button class="btn sm" data-act="resetDemo">Volver a cargar demostración</button>' : ''}${Store.isEmpty() ? '<button class="btn sm gold" data-act="seed">Cargar datos de demostración</button>' : ''}</div></div></div>`; } });
   U.views.config.bind = () => { if (U.SA()) U.acts.loadProfiles(); };
   U.act('loadProfiles', async () => {

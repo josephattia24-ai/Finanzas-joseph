@@ -150,8 +150,9 @@
   };
 
   /* Doble autorización: quien prepara no puede autorizar. */
-  MC.canApprove = function (closing, userId) {
+  MC.canApprove = function (closing, userId, opts) {
     if (!closing.preparedBy) return { ok: false, reason: 'El cierre no ha sido preparado' };
+    if (opts && opts.dual === false) return { ok: true }; // regla de la empresa: cualquier director autoriza; queda en el historial
     if (closing.preparedBy === userId) return { ok: false, reason: 'Quien prepara no puede autorizar su propio cierre' };
     return { ok: true };
   };

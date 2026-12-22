@@ -58,6 +58,9 @@
   U.view = (name, def) => (U.views[name] = def);
   U.act = (name, fn) => (U.acts[name] = fn);
   U.log = (action, detail) => Store.log(st.userId, action, detail);
+  // Doble autorización (segunda firma). Apagada por decisión de los socios: los tres directores pueden hacer todo
+  // y cada cambio queda en el Historial de cambios con quién lo hizo, antes y después.
+  U.dual = () => ((Store.get('settings', 'general') || {}).dualAuth === true);
 
   /* Inversionista activo: el propio si el perfil es inversionista; si es interno, el que se elija en "Ver como". */
   U.currentInvestor = () => {
@@ -250,7 +253,7 @@
     { g: 'Operación', items: [['admin', 'Panel', 'home'], ['inversionistas', 'Inversionistas', 'users'], ['proyectos', 'Proyectos', 'building'], ['aportaciones', 'Aportaciones', 'coins'], ['contratos', 'Rentas y contratos', 'key'], ['gastos', 'Gastos', 'receipt'], ['conciliacion', 'Conciliación', 'bank'], ['cierre', 'Cierre mensual', 'check']], roles: ['direccion', 'admin', 'asistente'] },
     { g: 'Comercial', items: [['crm', 'CRM comercial', 'users'], ['opsadmin', 'Oportunidades', 'star'], ['solicitudes', 'Solicitudes', 'chat']], roles: ['direccion', 'admin', 'comercial', 'asistente'] },
     { g: 'Socios', items: [['socios', 'Portal de socios', 'lock'], ['aliados', 'Aliados', 'users']], roles: ['socio', 'direccion'] },
-    { g: 'Control', items: [['reportes', 'Reportes', 'list'], ['bitacora', 'Bitácora', 'shield'], ['pruebas', 'Pruebas del sistema', 'check'], ['estadodev', 'Estado del desarrollo', 'doc'], ['config', 'Configuración', 'key'], ['guia', 'Guía de la app', 'help']], roles: ['direccion', 'admin', 'contabilidad'] },
+    { g: 'Control', items: [['reportes', 'Reportes', 'list'], ['bitacora', 'Historial de cambios', 'shield'], ['pruebas', 'Pruebas del sistema', 'check'], ['estadodev', 'Estado del desarrollo', 'doc'], ['config', 'Configuración', 'key'], ['guia', 'Guía de la app', 'help']], roles: ['direccion', 'admin', 'contabilidad'] },
     { g: 'Ayuda', items: [['guia', 'Guía de la app', 'help']], roles: ['inversionista', 'socio', 'asistente', 'comercial'] },
   ];
   const MOBILE_TABS = {
@@ -258,7 +261,7 @@
     direccion: [['direccion', 'Tablero', 'chart'], ['pendientes', 'Pendientes', 'check'], ['adquisiciones', 'Plazas', 'search'], ['admin', 'Operación', 'home']],
     admin: [['admin', 'Panel', 'home'], ['aportaciones', 'Aportaciones', 'coins'], ['conciliacion', 'Bancos', 'bank'], ['cierre', 'Cierre', 'check']],
     socio: [['socios', 'Socios', 'lock'], ['aliados', 'Aliados', 'users'], ['inicio', 'Mi inversión', 'home']],
-    contabilidad: [['reportes', 'Reportes', 'list'], ['cierre', 'Cierre', 'check'], ['bitacora', 'Bitácora', 'shield']],
+    contabilidad: [['reportes', 'Reportes', 'list'], ['cierre', 'Cierre', 'check'], ['bitacora', 'Historial de cambios', 'shield']],
     asistente: [['pendientes', 'Pendientes', 'check'], ['inversionistas', 'Expedientes', 'users'], ['aportaciones', 'Aportaciones', 'coins'], ['crm', 'CRM', 'chat']],
     comercial: [['crm', 'CRM', 'users'], ['opsadmin', 'Oportunidades', 'star'], ['solicitudes', 'Solicitudes', 'chat']],
   };
