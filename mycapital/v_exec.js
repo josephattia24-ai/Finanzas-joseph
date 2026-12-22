@@ -407,8 +407,8 @@
     const cur = Store.get(r.c, r.id);
     const undoTxt = r.op === 'insert' ? 'Deshacer: borrar este registro' : r.op === 'delete' ? 'Deshacer: recuperar este registro' : 'Deshacer: regresar a como estaba antes';
     const later = cur && after && JSON.stringify(diff(cur, after)) !== '[]';
-    const canUndo = U.canOperate() && r.c !== 'users' && (r.op !== 'update' || before);
-    U.form({ title: `${whoName(r)} ${VERB[r.op] || r.op} ${what(r.c, after || before)}`, intro: `<p class="small mut">${esc(new Date(r.at).toLocaleString('es-MX'))} · ${esc(COL_LABEL[r.c] || r.c)}</p>${table}${later ? '<div class="pend mt">Este registro se volvió a cambiar después. Si deshaces, se pierden también esos cambios posteriores.</div>' : ''}${canUndo ? '' : '<p class="small mut mt">Este cambio no se puede deshacer desde aquí.</p>'}`,
+    const canUndo = U.canOperate() && !!r.by && r.c !== 'users' && (r.op !== 'update' || before); // las cargas del sistema (migraciones) no se deshacen desde aquí
+    U.form({ title: `${whoName(r)} ${VERB[r.op] || r.op} ${what(r.c, after || before)}`, intro: `<p class="small mut">${esc(new Date(r.at).toLocaleString('es-MX'))} · ${esc(COL_LABEL[r.c] || r.c)}</p>${table}${later ? '<div class="pend mt">Este registro se volvió a cambiar después. Si deshaces, se pierden también esos cambios posteriores.</div>' : ''}${canUndo ? '' : `<p class="small mut mt">${r.by ? 'Este cambio no se puede deshacer desde aquí.' : 'Es parte de una carga del sistema (por ejemplo, la carga del Excel de Vitant); no se deshace desde aquí.'}</p>`}`,
       fields: [], submit: canUndo ? undoTxt : 'Cerrar', danger: canUndo,
       onSubmit: async () => { if (!canUndo) return;
         // Registros que dependen de este (aplicaciones de un pago, cuotas de una participación, líneas de un cierre)
