@@ -307,8 +307,8 @@ V.ia = () => {
       ${ms.length ? `<div class="list">${ms.map(m => `<div><span style="flex:1">${esc(m.text)}<div class="sm mut">${esc(m.kind)} · ${esc(RTM.fmtD((m.at || '').slice(0, 10)))}</div></span>${RTM.btn('Borrar', 'aiDelMem', { id: m.id }, 'sm gh')}</div>`).join('')}</div>` : '<div class="mut">Todavía no hay nada. Dile "acuérdate que…" o corrígelo y lo guarda.</div>'}
       <div class="row" style="margin-top:12px"><input class="inp" id="aimemin" placeholder="Agregar algo que deba recordar…" style="flex:1"> ${RTM.btn('Guardar', 'aiAddMem', {}, 'pri')}</div></div>`; }
   return head() + keyCard + `<div id="aichat" class="aichat">${conv.view.length ? conv.view.map(bubble).join('') : `<div class="mut sm" style="margin-bottom:8px">Pregúntale como le preguntarías a una persona. Ejemplos:</div><div class="chips aisug">${SUG.map(s => `<button type="button" data-act="aiAsk" data-q="${esc(s)}">${esc(s)}</button>`).join('')}</div>`}</div>
-  <div class="aimicbar">${VOZ.ok ? `<span class="sm mut" id="aimicst">${VOZ.on ? 'Escuchando… habla y al terminar se envía solo' : 'Toca el micrófono y pregunta en voz alta'}</span>` : '<span class="sm mut">Para dictar, toca el micrófono del teclado de tu iPhone.</span>'}<span class="sp"></span><label class="sm aispk"><input type="checkbox" id="aispk" ${VOZ.speak ? 'checked' : ''}> Leer respuestas en voz alta</label></div>
-  <form id="aiform" class="aiform" autocomplete="off">${VOZ.ok ? `<button class="btn aimic${VOZ.on ? ' on' : ''}" type="button" data-act="aiMic" aria-label="${VOZ.on ? 'Detener y enviar' : 'Hablar'}" ${key ? '' : 'disabled'}>${VOZ.on ? '■' : MIC}</button>` : ''}<textarea id="aiq" class="inp" rows="2" placeholder="${VOZ.on ? 'Te escucho…' : 'Escribe o dicta tu pregunta…'}" ${key ? '' : 'disabled'}>${esc(VOZ.draft)}</textarea>${busy ? `<button class="btn" type="button" data-act="aiStop">■ Detener</button>` : `<button class="btn pri" type="submit" ${key ? '' : 'disabled'}>Preguntar</button>`}</form>`;
+  <div class="aimicbar">${VOZ.ok ? `<span class="sm mut" id="aimicst">${VOZ.on ? 'Grabando… habla todo lo que quieras. Cuando termines, toca Enviar.' : 'Toca el micrófono para mandar una nota de voz'}</span>` : '<span class="sm mut">Para dictar, toca el micrófono del teclado de tu iPhone.</span>'}<span class="sp"></span><label class="sm aispk"><input type="checkbox" id="aispk" ${VOZ.speak ? 'checked' : ''}> Leer respuestas en voz alta</label></div>
+  <form id="aiform" class="aiform" autocomplete="off">${VOZ.ok ? `${VOZ.on ? `<button class="btn" type="button" data-act="aiRecCancel" aria-label="Cancelar nota de voz">✕</button>` : `<button class="btn aimic" type="button" data-act="aiMic" aria-label="Grabar nota de voz" ${key ? '' : 'disabled'}>${MIC}</button>`}` : ''}<textarea id="aiq" class="inp" rows="2" placeholder="${VOZ.on ? 'Te escucho…' : 'Escribe o manda nota de voz…'}" ${key ? '' : 'disabled'}>${esc(VOZ.draft)}</textarea>${VOZ.on ? `<div class="airecbox"><span class="airecdot"></span><span id="airec" class="num">0:00</span><button class="btn sm" type="button" data-act="aiMic">Detener</button><button class="btn pri" type="button" data-act="aiRecSend">Enviar ➤</button></div>` : busy ? `<button class="btn" type="button" data-act="aiStop">■ Detener</button>` : `<button class="btn pri" type="submit" ${key ? '' : 'disabled'}>Enviar</button>`}</form>`;
 };
 let paintT = 0;
 const paint = () => { const c = $('#aichat'); if (!c) return; const now = Date.now(); if (now - paintT < 60 && busy) { clearTimeout(paint._t); paint._t = setTimeout(paint, 70); return; } paintT = now;
@@ -320,21 +320,29 @@ const MIC = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke=
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 const VOZ = RTM.voz = { ok: !!SR, on: false, draft: '', speak: lsGet('aispeak') !== false, byVoice: false, rec: null, silence: null };
 const setDraft = t => { VOZ.draft = t; const ta = $('#aiq'); if (ta) { ta.value = t; ta.scrollTop = ta.scrollHeight; } };
-const micStop = (sendIt) => { const r = VOZ.rec; VOZ.rec = null; clearTimeout(VOZ.silence); if (r) { r.onend = null; try { r.stop(); } catch {} }
-  VOZ.on = false; const q = VOZ.draft.trim(); if (sendIt && q) { VOZ.draft = ''; VOZ.byVoice = true; send(q); } else RTM.render(); };
-const micStart = () => { if (!SR || VOZ.on) return; if (window.speechSynthesis) speechSynthesis.cancel();
-  const r = new SR(); r.lang = 'es-MX'; r.interimResults = true; r.continuous = true; r.maxAlternatives = 1;
-  let fin = '';
+/* Nota de voz: graba hasta que TÚ le das Enviar (o Detener para revisar el texto). Nunca se envía sola. */
+let recT = null;
+const recUI = () => { const el = $('#airec'); if (!el) return; const sec = Math.floor((Date.now() - VOZ.t0) / 1000); el.textContent = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`; };
+const micStop = (sendIt, discard) => { VOZ.on = false; clearInterval(recT); const r = VOZ.rec; VOZ.rec = null; if (r) { r.onend = null; r.onresult = null; try { r.stop(); } catch {} }
+  if (discard) VOZ.draft = ''; VOZ.draft = (VOZ.draft || '').trim();
+  const q = VOZ.draft; if (sendIt && q) { VOZ.draft = ''; VOZ.byVoice = true; send(q); } else RTM.render(); };
+const listen = () => { const r = new SR(); r.lang = 'es-MX'; r.interimResults = true; r.continuous = true; r.maxAlternatives = 1;
+  const base = VOZ.acc; let fin = '';
   r.onresult = e => { let tmp = ''; for (let i = e.resultIndex; i < e.results.length; i++) { const t = e.results[i][0].transcript; if (e.results[i].isFinal) fin += t + ' '; else tmp += t; }
-    setDraft((fin + tmp).replace(/\s+/g, ' ').trimStart());
-    clearTimeout(VOZ.silence); VOZ.silence = setTimeout(() => micStop(true), 2200); };
-  r.onerror = e => { const m = { 'not-allowed': 'Activa el permiso de micrófono para esta app en Ajustes del iPhone.', 'service-not-allowed': 'Activa el permiso de micrófono y el dictado en Ajustes del iPhone.', 'no-speech': 'No escuché nada. Vuelve a intentar.', 'audio-capture': 'No encontré micrófono.' }[e.error];
-    if (m) RTM.toast(m); micStop(false); };
-  r.onend = () => { if (VOZ.rec === r) micStop(true); };
-  VOZ.rec = r; VOZ.on = true; VOZ.draft = '';
-  try { r.start(); } catch (e) { VOZ.on = false; VOZ.rec = null; RTM.toast('No se pudo abrir el micrófono'); return; }
+    VOZ.acc = (base + ' ' + fin).replace(/\s+/g, ' ').trim(); setDraft((VOZ.acc + ' ' + tmp).replace(/\s+/g, ' ').trim()); };
+  r.onerror = e => { if (e.error === 'no-speech' || e.error === 'aborted') return; const m = { 'not-allowed': 'Activa el permiso de micrófono para esta app en Ajustes del iPhone.', 'service-not-allowed': 'Activa el permiso de micrófono y el Dictado en Ajustes del iPhone.', 'audio-capture': 'No encontré micrófono.' }[e.error];
+    if (m) { RTM.toast(m); micStop(false); } };
+  // el iPhone corta el dictado tras un silencio: si sigues grabando, se reanuda solo sin perder lo dicho
+  r.onend = () => { if (VOZ.on && VOZ.rec === r) setTimeout(() => { if (VOZ.on) { try { VOZ.rec = listen(); } catch { micStop(false); } } }, 150); };
+  r.start(); return r; };
+const micStart = () => { if (!SR || VOZ.on) return; if (window.speechSynthesis) speechSynthesis.cancel();
+  VOZ.acc = (VOZ.draft || '').trim(); VOZ.on = true; VOZ.t0 = Date.now();
+  try { VOZ.rec = listen(); } catch (e) { VOZ.on = false; VOZ.rec = null; RTM.toast('No se pudo abrir el micrófono'); return; }
+  clearInterval(recT); recT = setInterval(recUI, 500);
   if (RTM.route().base !== 'ia') location.hash = 'ia'; else RTM.render(); };
-A.aiMic = () => { if (!RTM.aiKey()) { location.hash = 'ia'; return RTM.toast('Primero guarda tu clave de IA'); } VOZ.on ? micStop(true) : micStart(); };
+A.aiMic = () => { if (!RTM.aiKey()) { location.hash = 'ia'; return RTM.toast('Primero guarda tu clave de IA'); } VOZ.on ? micStop(false) : micStart(); };
+A.aiRecSend = () => micStop(true);
+A.aiRecCancel = () => micStop(false, true);
 const plain = t => String(t || '').replace(/\|[\s:|-]+\|/g, ' ').replace(/\|/g, ', ').replace(/[*#`_>]/g, '').replace(/\$([\d,]+)\.00\b/g, '$$$1').replace(/\n+/g, '. ').replace(/\s+/g, ' ').trim();
 const speak = t => { if (!window.speechSynthesis || !VOZ.speak) return; speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(plain(t).slice(0, 1500)); u.lang = 'es-MX'; u.rate = 1.05;

@@ -239,3 +239,7 @@ body.tabsHide #tabs{transform:translateY(120%);visibility:hidden}
 .aitools{display:flex;gap:4px;margin-top:6px;opacity:.75}.aitools .btn{padding:2px 8px;min-height:0;font-size:12px}
 .aihead{gap:6px;flex-wrap:wrap}
 .aimsg a{color:var(--g);text-decoration:underline}
+.airecbox{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.airecdot{width:12px;height:12px;border-radius:50%;background:#c0392b;animation:aipulse 1.2s ease-in-out infinite}
+#airec{font-weight:600;min-width:3em}
+.aiform{flex-wrap:wrap}.aiform .airecbox{flex-basis:100%;justify-content:flex-end;order:3}
