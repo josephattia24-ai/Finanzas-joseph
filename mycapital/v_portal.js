@@ -32,7 +32,9 @@
   }
   function stats(pid) {
     // El inversionista no tiene los movimientos de los demás: los totales se los da la base ya sumados.
-    if (!(SA() && st.role === 'inversionista')) return localStats(pid);
+    // Un director viendo "como inversionista" ya tiene todos los movimientos: se suma aquí mismo.
+    const realRoles = ((U.realUser && U.realUser()) || {}).roles || [];
+    if (!(SA() && st.role === 'inversionista' && !realRoles.some((r) => ['direccion', 'admin', 'contabilidad', 'asistente'].includes(r)))) return localStats(pid);
     const c = statsCache[pid];
     if (!c) { statsCache[pid] = { loading: true }; SA().sb.rpc('mc_project_stats', { p: pid }).then(({ data, error }) => { statsCache[pid] = error ? { error: error.message } : data; U.render(); }); return null; }
     return c.loading ? null : c;
