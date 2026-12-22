@@ -13,6 +13,24 @@ let session = null, profile = null;
 /* ---------------- acceso ---------------- */
 const hideSplash = () => { const sp = document.getElementById('splash'); if (sp) { sp.classList.add('out'); setTimeout(() => sp.remove(), 300); } };
 const box = (inner) => { hideSplash(); document.body.classList.add('auth'); $('#view').innerHTML = `<div class="authbox"><div class="authbrand">MY CAPITAL<small>Inversión inmobiliaria</small></div><div class="card">${inner}</div></div>`; };
+/* Instalar la app: en Android, Chrome avisa que se puede instalar (beforeinstallprompt) y aquí se muestra un botón.
+   En iPhone no existe ese botón: se explica el paso de Compartir → Agregar a inicio. */
+let installEvt = null;
+const UA = navigator.userAgent; const isIOS = /iPhone|iPad|iPod/.test(UA); const isAndroid = /Android/.test(UA);
+const installed = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const installHtml = () => {
+  if (installed()) return '';
+  if (installEvt) return '<button type="button" class="btn gold" id="instBtn" style="width:100%;justify-content:center">Instalar la app en este celular</button>';
+  if (isIOS && /CriOS|FxiOS|EdgiOS|GSA|Instagram|FBAN|FBAV|WhatsApp/.test(UA)) return '<b>Para instalarla:</b> abre esta liga en <b>Safari</b> (toca los tres puntitos o el ícono de compartir → "Abrir en Safari").';
+  if (isIOS) return '<b>Para instalarla:</b> toca <b>Compartir</b> (el cuadro con la flecha, abajo) → <b>"Agregar a inicio"</b>.';
+  if (/SamsungBrowser/.test(UA)) return '<b>Para instalarla:</b> toca el menú (☰ abajo) → <b>"Agregar página a"</b> → <b>"Pantalla de inicio"</b>.';
+  if (isAndroid) return '<b>Para instalarla:</b> si abriste la liga desde WhatsApp, toca los tres puntitos (⋮) → <b>"Abrir en Chrome"</b>. Ya en Chrome: ⋮ → <b>"Instalar app"</b> o <b>"Agregar a la pantalla principal"</b>.';
+  return '';
+};
+const paintInstall = () => { const el = document.getElementById('instBox'); if (!el) return; const h = installHtml(); el.innerHTML = h; el.style.display = h ? '' : 'none';
+  const btn = document.getElementById('instBtn'); if (btn) btn.onclick = async () => { const ev = installEvt; installEvt = null; ev.prompt(); try { await ev.userChoice; } catch (e) {} paintInstall(); }; };
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; paintInstall(); });
+window.addEventListener('appinstalled', () => { installEvt = null; paintInstall(); });
 const loginScreen = (msg = '', mode = 'login') => new Promise((resolve) => {
   box(`<h2>${mode === 'signup' ? 'Crear cuenta' : mode === 'reset' ? 'Recuperar contraseña' : 'Iniciar sesión'}</h2>
     ${msg ? `<div class="pend" style="margin-top:12px">${esc(msg)}</div>` : ''}
@@ -24,7 +42,9 @@ const loginScreen = (msg = '', mode = 'login') => new Promise((resolve) => {
     </form>
     <div class="row small" style="margin-top:14px;justify-content:space-between">
       ${mode !== 'login' ? '<a href="#" data-m="login">Ya tengo cuenta</a>' : '<a href="#" data-m="signup">Crear cuenta</a><a href="#" data-m="reset">Olvidé mi contraseña</a>'}
-    </div>`);
+    </div>
+    <div id="instBox" class="pend small" style="margin-top:16px"></div>`);
+  paintInstall();
   $('.authbox').addEventListener('click', (e) => { const a = e.target.closest('[data-m]'); if (!a) return; e.preventDefault(); e.stopPropagation(); loginScreen('', a.dataset.m).then(resolve); });
   $('#authf').addEventListener('submit', async (e) => {
     e.preventDefault(); const f = Object.fromEntries(new FormData(e.target)); const b = $('#authgo'); b.disabled = true; b.textContent = 'Un momento…';
