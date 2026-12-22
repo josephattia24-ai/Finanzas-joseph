@@ -462,8 +462,11 @@
     const el = document.getElementById('profList'); if (!el) return;
     if (!U.realUser().roles.includes('direccion')) { el.innerHTML = '<p class="mut small">Solo dirección administra usuarios.</p>'; return; }
     const ps = await U.SA().profiles();
-    el.innerHTML = U.table([{ h: 'Usuario', f: (p) => `<b>${esc(p.name || p.email)}</b><div class="small mut">${esc(p.email)}</div>` }, { h: 'Perfiles', f: (p) => (p.roles || []).length ? (p.roles || []).map((r) => esc(U.ROLE_LABEL[r] || r)).join(', ') : tag('Pendiente') },
-      { h: 'Inversionista', f: (p) => esc(p.investor_id ? U.invName(p.investor_id) : '—') }, { h: '', f: (p) => `<button class="btn sm" data-act="editProfile" data-id="${esc(p.user_id)}">Editar</button>` }], ps);
+    // Lista compacta: nombre, perfil en una palabra y expediente ligado; el botón siempre dentro de la tarjeta.
+    const PRE = { Director: ['direccion', 'admin', 'socio', 'inversionista'], 'Director (sin expediente)': ['direccion', 'admin', 'socio'], Asistente: ['asistente'], Inversionista: ['inversionista'] };
+    const label = (p) => { const r = p.roles || []; if (!r.length) return tag('Pendiente de acceso');
+      const k = Object.keys(PRE).find((n) => PRE[n].length === r.length && PRE[n].every((x) => r.includes(x))); return `<span class="tag ${k && k.startsWith('Director') ? 'info' : ''}">${esc(k ? k.replace(' (sin expediente)', '') : 'Personalizado')}</span>`; };
+    el.innerHTML = `<div class="list">${ps.map((p) => `<div class="prow"><span class="ptxt"><b>${esc(p.name || p.email)}</b> ${label(p)}<div class="small mut">${esc(p.email)}</div><div class="small mut">Expediente: ${p.investor_id ? esc(U.invName(p.investor_id)) : 'sin ligar'}</div></span><button class="btn sm pbtn" data-act="editProfile" data-id="${esc(p.user_id)}">Editar</button></div>`).join('')}</div>`;
     U._profiles = ps;
   });
   U.act('editProfile', (el) => {
