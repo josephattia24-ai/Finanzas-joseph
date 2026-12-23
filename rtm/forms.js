@@ -587,3 +587,4 @@ A.deleteUnit = async ({id}) => { if (S.role !== 'admin') return RTM.toast('Solo 
   await RTM.audit('units', id, 'eliminar', `Unidad ${u.code} eliminada`);
   RTM.toast(`${u.code} eliminada`); RTM.go('proyecto-'+u.projectId); };
 })();
+RTM.A.go = ({to}) => { location.hash = to; };

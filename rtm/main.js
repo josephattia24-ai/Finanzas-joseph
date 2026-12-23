@@ -99,6 +99,7 @@ document.addEventListener('click', e => { const b = e.target.closest('[data-act=
   if (!db) { clearTimeout(loadTimer); $('#main').innerHTML = RTM.empty('Inicia sesión para usar Road to Monopoly', 'La información es privada y solo se muestra a usuarios autorizados.'); return; }
   try {
     S.me = user ? await user.id() : null;
+    try { const me = user && user.me ? await user.me() : null; S.myName = me && me.name && !/@/.test(me.name) ? me.name : (me && me.name ? String(me.name).split('@')[0] : ''); } catch {}
     const owner = user ? await user.isOwner() : false, edit = user ? await user.canEdit() : false, w = user ? await user.can('data.write') : null;
     S.role = (owner || edit) ? 'admin' : (w === false ? 'consulta' : 'secretaria');
   } catch { S.role = 'consulta'; }
