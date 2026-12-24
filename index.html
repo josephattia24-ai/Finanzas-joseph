@@ -158,7 +158,7 @@ a{color:#007AFF}
 </head>
 <body>
 <div id="app"></div>
-<script>(function(){var V='202612231310';function chk(){try{fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():V}).then(function(t){t=(t||'').trim();if(t&&t!==V&&sessionStorage.getItem('fin-upd')!==t){sessionStorage.setItem('fin-upd',t);var u=new URL(location.href);u.searchParams.set('v',t);location.replace(u.toString())}}).catch(function(){})}catch(e){}}chk();document.addEventListener('visibilitychange',function(){if(!document.hidden)chk()})})();</script>
+<script>(function(){var V='202612231955';function chk(){try{fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():V}).then(function(t){t=(t||'').trim();if(t&&t!==V&&sessionStorage.getItem('fin-upd')!==t){sessionStorage.setItem('fin-upd',t);var u=new URL(location.href);u.searchParams.set('v',t);location.replace(u.toString())}}).catch(function(){})}catch(e){}}chk();document.addEventListener('visibilitychange',function(){if(!document.hidden)chk()})})();</script>
 <script>
 'use strict';
 /* ===== Configuración ===== */
@@ -885,14 +885,18 @@ async function contextoIA(){
 const AI_CHAT = 'claude-opus-5-5';
 async function claudeVivo(messages, system, onText){
   const key = ls.get('aikey'); if (!key) throw new Error('Falta tu clave de IA. Pégala en Ajustes → Clave de IA.');
-  const r = await fetch('https://api.anthropic.com/v1/messages', { method:'POST', headers:{ 'x-api-key':key, 'anthropic-version':'2023-06-01', 'content-type':'application/json', 'anthropic-dangerous-direct-browser-access':'true' },
-    body: JSON.stringify({ model:AI_CHAT, max_tokens:2000, stream:true, system:[{ type:'text', text:system, cache_control:{ type:'ephemeral' } }], messages }) });
+  const pedir = piensa => fetch('https://api.anthropic.com/v1/messages', { method:'POST', headers:{ 'x-api-key':key, 'anthropic-version':'2023-06-01', 'content-type':'application/json', 'anthropic-dangerous-direct-browser-access':'true' },
+    body: JSON.stringify({ model:AI_CHAT, max_tokens: piensa ? 16000 : 4000, stream:true, ...(piensa ? { thinking:{ type:'enabled', budget_tokens:8000 } } : {}), system:[{ type:'text', text:system, cache_control:{ type:'ephemeral' } }], messages }) });
+  // Primero con "pensar a fondo"; si la cuenta no lo permite, sin él
+  let r = await pedir(true);
+  if (!r.ok) { const j0 = await r.clone().json().catch(()=>({})); if (r.status === 400 && /thinking|budget/i.test(JSON.stringify(j0))) r = await pedir(false); }
   if (!r.ok) { const j = await r.json().catch(()=>({})); throw new Error('IA: ' + ((j.error&&j.error.message) || r.status)); }
   const rd = r.body.getReader(), dec = new TextDecoder(); let buf = '', out = '';
   for (;;) { const { done, value } = await rd.read(); if (done) break; buf += dec.decode(value, { stream:true });
     let k; while ((k = buf.indexOf('\n')) >= 0) { const line = buf.slice(0,k).trim(); buf = buf.slice(k+1);
       if (!line.startsWith('data:')) continue; try { const ev = JSON.parse(line.slice(5));
         if (ev.type==='content_block_delta' && ev.delta && ev.delta.type==='text_delta') { out += ev.delta.text; onText(out); }
+        if (ev.type==='content_block_start' && ev.content_block && ev.content_block.type==='thinking' && !out) onText(null, 'pensando');
         if (ev.type==='error') throw new Error('IA: '+(ev.error&&ev.error.message||'error')); } catch(e) { if (/^IA:/.test(e.message)) throw e; } } }
   return out;
 }
@@ -911,14 +915,15 @@ function escucharWeb(o){
   const arrancar = () => {
     const rec = new SR(); O.rec = rec; rec.lang = 'es-MX'; rec.continuous = !ES_IOS; rec.interimResults = true; rec.maxAlternatives = 1; // en iPhone el modo continuo no devuelve texto: escuchamos por frases y reiniciamos solos
     rec.onresult = e => { let t = ''; for (let i=0;i<e.results.length;i++) t += e.results[i][0].transcript + ' ';
-      O.texto = (O.base + ' ' + t).replace(/\s+/g,' ').trim(); O.hablo = true; o.onUpdate && o.onUpdate(O.texto); silencio(o.silencio || 3500); };
+      O.texto = (O.base + ' ' + t).replace(/\s+/g,' ').trim(); O.hablo = true; O.fallos = 0; o.onUpdate && o.onUpdate(O.texto); if (!o.manual) silencio(o.silencio || 3500); };
     rec.onerror = e => { O.ultErr = e.error; if (/not-allowed|service-not-allowed|audio-capture/.test(e.error)) { O.activo = false; o.onSinTexto && o.onSinTexto(e.error); } };
-    rec.onend = () => { O.base = O.texto; if (O.activo && O.reinicios++ < 40) { setTimeout(()=>{ if (!O.activo) return fin(); try { arrancar(); } catch(e) { fin(); } }, ES_IOS ? 120 : 0); return; } fin(); };
+    // Modo manual: el iPhone corta la escucha en cada pausa; la volvemos a prender sin límite hasta que tú toques ■ o ↑
+    rec.onend = () => { O.base = O.texto; if (O.activo && (o.manual || O.reinicios++ < 40)) { const espera = ES_IOS ? 120 : 0; setTimeout(()=>{ if (!O.activo) return fin(); try { arrancar(); } catch(e) { O.fallos = (O.fallos||0)+1; if (O.fallos < 30) setTimeout(()=>{ try { arrancar(); } catch(_) { fin(); } }, 400); else fin(); } }, espera); return; } fin(); };
     rec.start();
   };
   try { arrancar(); } catch(e) { toast('No pude usar el micrófono: ' + e.message, true); return null; }
   O.aviso = setTimeout(()=>{ if (!O.hablo && !O.hecho) o.onSinTexto && o.onSinTexto(); }, 5000);
-  silencio(Math.max(10000, (o.silencio||3500)+6000)); // si no dices nada, se apaga solo
+  if (!o.manual) silencio(Math.max(10000, (o.silencio||3500)+6000)); // si no dices nada, se apaga solo (no en modo manual)
   O.terminar = terminar; O.cancelar = () => { o.onFin = null; terminar(); };
   O.modo = 'web'; S.oido = O; return O;
 }
@@ -927,7 +932,9 @@ function escucharWeb(o){
    1) Con clave de OpenAI: graba y transcribe con Whisper (el más preciso, funciona en iPhone)
    2) En iPhone sin esa clave: dictado del teclado (el reconocimiento del navegador no funciona en apps de la pantalla de inicio)
    3) En computadora: reconocimiento del navegador */
+async function pantallaEncendida(on){ try { if (on && 'wakeLock' in navigator && !S.wake) S.wake = await navigator.wakeLock.request('screen'); if (!on && S.wake) { S.wake.release(); S.wake = null; } } catch(e) {} }
 function escuchar(o){
+  if (o.manual) { pantallaEncendida(true); const f = o.onFin; o.onFin = t => { pantallaEncendida(false); f && f(t); }; }
   if (o.silencio == null) o.silencio = +ls.get('vozEspera', 3500); // cuánto esperar callado antes de mandar
   if (ls.get('oaikey') && window.MediaRecorder && navigator.mediaDevices) return escucharWhisper(o);
   if (!(window.SpeechRecognition || window.webkitSpeechRecognition)) return escucharTeclado(o);
@@ -980,8 +987,8 @@ function escucharWhisper(o){
     const vigilar = () => { if (!O.activo) return;
       if (an) { an.getByteTimeDomainData(buf); let sum=0; for (let i=0;i<buf.length;i++){ const v=(buf[i]-128)/128; sum+=v*v; } const rms = Math.sqrt(sum/buf.length);
         if (rms > 0.035) { hablo = true; ultimoSonido = Date.now(); } }
-      const seg = Math.round((Date.now()-ini)/1000); o.onUpdate && o.onUpdate(hablo ? `🎙️ Grabando… ${seg}s · se manda cuando dejes de hablar` : '🎙️ Te escucho, habla…');
-      if ((hablo && Date.now()-ultimoSonido > (o.silencio||1800)) || Date.now()-ini > 90000 || (!hablo && Date.now()-ini > 10000)) return O.terminar();
+      const seg = Math.round((Date.now()-ini)/1000), mm = Math.floor(seg/60), ss = String(seg%60).padStart(2,'0'); o.onUpdate && o.onUpdate(o.manual ? `🎙️ Grabando ${mm}:${ss} · toca ■ o ↑ cuando termines` : (hablo ? `🎙️ Grabando… ${seg}s · se manda cuando dejes de hablar` : '🎙️ Te escucho, habla…'));
+      if (o.manual ? Date.now()-ini > 25*60000 : ((hablo && Date.now()-ultimoSonido > (o.silencio||1800)) || Date.now()-ini > 90000 || (!hablo && Date.now()-ini > 10000))) return O.terminar();
       raf = setTimeout(vigilar, 100); };
     O.terminar = () => { if (!O.activo) return; O.activo = false; clearTimeout(raf); try { mr.stop(); } catch(e) {} };
     O.cancelar = () => { O.cancelado = true; O.terminar(); };
@@ -1066,7 +1073,7 @@ function mensajeHTML(t, enVivo){
 }
 
 const SYS_CHAT = () => `Eres el asistente financiero personal de Joseph (Ciudad de México). Responde en español mexicano, corto, directo y con cifras en pesos con comas. Piensa con cuidado antes de dar números: suma y filtra usando la lista de MOVIMIENTOS cuando pregunten por algo específico (un comercio, una cuenta, una fecha). "Resultado" del mes = ingresos − pagos. Puedes comparar meses, detectar gastos raros o repetidos, y explicar deudas, sobres, propiedades e hipotecas. Usa SOLO estos datos de su Excel ${S.year}; si algo no está, dilo. No uses tablas markdown.
-Muchas veces Joseph te habla por voz y escucha tu respuesta en voz alta: escribe frases naturales y cortas, sin símbolos raros, máximo 5 o 6 líneas de texto.
+Habla con Joseph como un asesor financiero brillante y de confianza: entiende lo que de verdad quiere saber aunque lo diga largo, desordenado o por voz (puede dictar varios minutos), razona paso a paso con sus datos reales antes de responder, verifica tus sumas, y si algo es ambiguo di qué supusiste. Da la respuesta directa primero y luego el detalle que haga falta; si te pide análisis o consejo, sé completo y concreto (números, comparaciones, qué haría y por qué). Si la pregunta es simple, contesta corto. Frases naturales, sin símbolos raros, porque a veces escucha la respuesta en voz alta.
 GRÁFICAS: cuando la respuesta compare cantidades (por mes, por categoría, por cuenta, por propiedad, sobres, deudas) o muestre una tendencia, agrega UNA gráfica al final con exactamente este formato:
 \`\`\`grafica
 {"tipo":"barras|columnas|linea|pastel","titulo":"...","formato":"pesos|porcentaje|numero","etiquetas":["..."],"series":[{"nombre":"...","valores":[123]}]}
@@ -1081,13 +1088,13 @@ async function vChat(){
   <div class="pad narrow" style="display:flex;flex-direction:column;gap:10px">
    ${ls.get('aikey')?'':'<div class="warn small">Pega tu clave de IA en Ajustes para usar el chat.</div>'}
    <div id="cl" style="display:flex;flex-direction:column;gap:8px">${S.chat.length?S.chat.map(m=>`<div class="card" style="${m.role==='user'?'align-self:flex-end;background:#EAF2FF;border-color:#CFE0FF;max-width:85%':'max-width:100%;width:100%;box-sizing:border-box'};white-space:pre-wrap;font-size:15px;line-height:1.45">${m.role==='user'?esc(m.content):mensajeHTML(m.content)}</div>`).join(''):`<div class="small mut">Toca el micrófono y pregúntale con tu voz. Ejemplos: “¿Cuánto gasté en octubre?”, “Compárame mis gastos por mes”, “¿En qué categorías gasto más?”, “¿Qué hipoteca me conviene abonar?”</div>`}</div>
-   <div id="oyendo" style="display:none" class="card"><div class="row"><b style="display:flex;align-items:center;gap:8px"><span class="pulso"></span> Te escucho…</b><button class="chip" id="cancelaO">Cancelar</button></div><div id="oyendoT" style="font-size:17px;line-height:1.4;min-height:24px;color:var(--tx)"></div><button class="btn" id="listoO">Listo, pregúntale</button></div>
+   <div id="oyendo" style="display:none" class="card"><div class="row"><b style="display:flex;align-items:center;gap:8px"><span class="pulso"></span> Grabando… habla con calma</b><button class="chip" id="cancelaO">Cancelar</button></div><div id="oyendoT" style="font-size:17px;line-height:1.45;min-height:48px;max-height:40vh;overflow:auto;color:var(--tx);white-space:pre-wrap"></div><div class="small mut">No se detiene aunque te quedes pensando. Toca <b>■</b> para revisar el texto o <b>↑</b> para mandarlo.</div><div class="grid2"><button class="btn ghost" id="paraO" aria-label="Detener y revisar">■ Detener</button><button class="btn" id="mandaO" aria-label="Enviar">Enviar ↑</button></div></div>
    <div style="display:flex;gap:8px;align-items:center"><button class="btn" id="mic" aria-label="Hablar" style="width:64px;min-width:64px;height:64px;border-radius:32px;padding:0;display:flex;align-items:center;justify-content:center;background:var(--gr)">${svg('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',28)}</button><input class="in" id="qq" placeholder="Escribe tu pregunta" autocomplete="off"><button class="btn sm" id="sq" style="width:auto;padding:0 16px">Enviar</button></div>
    <button class="btn sm ghost" id="calla" style="display:${S.hablando?'':'none'}">■ Callar</button>
    <div class="card small" style="display:flex;flex-direction:column;gap:8px">
      <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="voz" ${ls.get('voz',false)?'checked':''} style="width:20px;height:20px;accent-color:var(--gr)"> Contestarme en voz alta</label>
      <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="conv" ${conv?'checked':''} style="width:20px;height:20px;accent-color:var(--gr)"> Modo plática: después de contestarme, vuelve a escucharme</label>
-     <label class="f">Antes de mandar tu pregunta, esperar callado<select class="in" id="vozEsp" style="height:40px;font-size:14px">${[[2500,'2.5 segundos (rápido)'],[3500,'3.5 segundos (normal)'],[5000,'5 segundos'],[7000,'7 segundos (con calma)']].map(([v,l])=>`<option value="${v}" ${+ls.get('vozEspera',3500)===v?'selected':''}>${l}</option>`).join('')}</select></label>
+     <label class="f" style="display:none">Antes de mandar tu pregunta, esperar callado<select class="in" id="vozEsp" style="height:40px;font-size:14px">${[[2500,'2.5 segundos (rápido)'],[3500,'3.5 segundos (normal)'],[5000,'5 segundos'],[7000,'7 segundos (con calma)']].map(([v,l])=>`<option value="${v}" ${+ls.get('vozEspera',3500)===v?'selected':''}>${l}</option>`).join('')}</select></label>
      <div id="vozOpc" style="display:${ls.get('voz',false)?'flex':'none'};flex-direction:column;gap:8px">
        <label class="f">Voz<select class="in" id="vozSel" style="height:40px;font-size:14px">${opcionesVoz()}</select></label>
        <label class="f">Velocidad<select class="in" id="vozVel" style="height:40px;font-size:14px">${[[0.9,'Lenta'],[1,'Normal'],[1.05,'Un poco rápida'],[1.15,'Rápida']].map(([v,l])=>`<option value="${v}" ${+ls.get('vozVel',1.05)===v?'selected':''}>${l}</option>`).join('')}</select></label>
@@ -1101,21 +1108,30 @@ async function vChat(){
     let ans = '';
     try {
       if (!S.ctxIA || Date.now()-S.ctxIA.t > 5*60000) S.ctxIA = { t:Date.now(), txt: await contextoIA() };
-      let ultimo = 0; ans = await claudeVivo(S.chat.map(m=>({role:m.role, content:m.content})), SYS_CHAT(), t=>{ const v=$('#vivo'); if(!v) return; v.innerHTML = mensajeHTML(t, true); if (Date.now()-ultimo>300) { ultimo=Date.now(); scrollTo(0, document.body.scrollHeight); } });
+      let ultimo = 0; ans = await claudeVivo(S.chat.map(m=>({role:m.role, content:m.content})), SYS_CHAT(), (t, est)=>{ const v=$('#vivo'); if(!v) return; if (t == null) { v.innerHTML = '<div class="spin"></div><div class="small mut" style="text-align:center;margin-top:6px">Pensando a fondo…</div>'; return; } v.innerHTML = mensajeHTML(t, true); if (Date.now()-ultimo>300) { ultimo=Date.now(); scrollTo(0, document.body.scrollHeight); } });
       S.chat.push({ role:'assistant', content:ans }); } catch(e) { S.chat.push({ role:'assistant', content:'⚠ '+e.message }); ans=''; }
     vChat(); scrollTo(0, document.body.scrollHeight);
     if (ans) hablar(ans, ()=>{ if (ls.get('vozConv',false) && S.view==='chat') setTimeout(()=>{ if (S.view==='chat' && !S.oido) oir(); }, 400); });
   };
+  const MIC_ICO = svg('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',28), STOP_ICO = '<span style="width:20px;height:20px;border-radius:4px;background:#fff;display:block"></span>';
+  const micEstado = on => { const m=$('#mic'); if (!m) return; m.style.background = on ? 'var(--err)' : 'var(--gr)'; m.innerHTML = on ? STOP_ICO : MIC_ICO; m.setAttribute('aria-label', on ? 'Detener' : 'Hablar'); };
+  // Graba hasta que TÚ decides: ■ deja el texto en el cuadro para revisarlo, ↑ lo manda
   const oir = () => {
-    if (S.oido) { S.oido.terminar(); return; }
-    const box=$('#oyendo'), tx=$('#oyendoT'); if (!box) return;
-    const O = escuchar({ onUpdate: t => { const x=$('#oyendoT'); if (x) x.textContent = t; },
-      onSinTexto: err => { const x=$('#oyendoT'); if (x) x.innerHTML = `<span class="small" style="color:var(--err)">${err ? 'Tu iPhone no dejó usar el micrófono aquí.' : 'No te estoy oyendo.'} Toca <b>Cancelar</b>, luego el cuadro de texto, y usa el micrófono 🎤 de tu teclado.</span>`; },
-      onFin: t => { const b=$('#oyendo'); if (b) b.style.display='none'; const m=$('#mic'); if (m) m.style.background='var(--gr)'; if (t) send(t); } });
-    if (!O) return; if (O.modo==='teclado') return; box.style.display=''; tx.textContent=''; $('#mic').style.background='var(--err)'; box.scrollIntoView({ block:'center' });
+    if (S.oido) { S.oirAccion = 'revisar'; S.oido.terminar && S.oido.terminar(); return; }
+    const box=$('#oyendo'), tx=$('#oyendoT'); if (!box) return; S.oirAccion = 'revisar';
+    const previo = $('#qq').value.trim();
+    const O = escuchar({ manual:true, onUpdate: t => { const x=$('#oyendoT'); if (x) x.textContent = t; },
+      onSinTexto: err => { const x=$('#oyendoT'); if (x && !x.textContent.trim()) x.innerHTML = `<span class="small" style="color:var(--err)">${err ? 'Tu iPhone no dejó usar el micrófono aquí. Revisa el permiso del micrófono y que tus audífonos estén conectados.' : 'Todavía no te oigo… habla cuando quieras.'}</span>`; },
+      onFin: t => { const b=$('#oyendo'); if (b) b.style.display='none'; micEstado(false); const acc = S.oirAccion; S.oirAccion = null; if (acc === 'cancelar') return;
+        const full = [previo, t].filter(Boolean).join(' ').trim(); if (!full) return;
+        if (acc === 'enviar') { $('#qq').value=''; send(full); } else { const q=$('#qq'); q.value = full; q.focus(); } } });
+    if (!O) return; if (O.modo==='teclado') return; box.style.display=''; tx.textContent=''; micEstado(true); box.scrollIntoView({ block:'center' });
   };
   $('#sq').onclick=()=>send(); $('#qq').onkeydown=e=>{ if(e.key==='Enter') send(); };
-  $('#mic').onclick=oir; $('#listoO').onclick=()=>S.oido&&S.oido.terminar&&S.oido.terminar(); $('#cancelaO').onclick=()=>{ if(S.oido) S.oido.cancelar(); $('#oyendo').style.display='none'; $('#mic').style.background='var(--gr)'; };
+  $('#mic').onclick=oir;
+  $('#paraO').onclick=()=>{ S.oirAccion='revisar'; S.oido&&S.oido.terminar&&S.oido.terminar(); };
+  $('#mandaO').onclick=()=>{ S.oirAccion='enviar'; S.oido&&S.oido.terminar&&S.oido.terminar(); };
+  $('#cancelaO').onclick=()=>{ S.oirAccion='cancelar'; if(S.oido) (S.oido.terminar||S.oido.cancelar)(); $('#oyendo').style.display='none'; micEstado(false); };
   $('#calla').onclick=callarVoz;
   const nv=$('#nuevo'); if (nv) nv.onclick=()=>{ callarVoz(); S.chat=[]; vChat(); };
   $('#voz').onchange=e=>{ ls.set('voz', e.target.checked); $('#vozOpc').style.display = e.target.checked?'flex':'none'; if(e.target.checked) desbloquearVoz(); else callarVoz(); };
