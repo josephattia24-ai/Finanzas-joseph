@@ -158,7 +158,7 @@ a{color:#007AFF}
 </head>
 <body>
 <div id="app"></div>
-<script>(function(){var V='202612232009';function chk(){try{fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():V}).then(function(t){t=(t||'').trim();if(t&&t!==V&&sessionStorage.getItem('fin-upd')!==t){sessionStorage.setItem('fin-upd',t);var u=new URL(location.href);u.searchParams.set('v',t);location.replace(u.toString())}}).catch(function(){})}catch(e){}}chk();document.addEventListener('visibilitychange',function(){if(!document.hidden)chk()})})();</script>
+<script>(function(){var V='202612232010';function chk(){try{fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():V}).then(function(t){t=(t||'').trim();if(t&&t!==V&&sessionStorage.getItem('fin-upd')!==t){sessionStorage.setItem('fin-upd',t);var u=new URL(location.href);u.searchParams.set('v',t);location.replace(u.toString())}}).catch(function(){})}catch(e){}}chk();document.addEventListener('visibilitychange',function(){if(!document.hidden)chk()})})();</script>
 <script>
 'use strict';
 /* ===== Configuración ===== */
@@ -867,7 +867,7 @@ function vRevision(){
 }
 
 /* ===== Chat con IA ===== */
-async function contextoIA(){
+async function contextoIA(conMovs){
   const ff = d => d ? `${d.getDate()}/${d.getMonth()+1}` : '';
   const [, deu, sob, pro, hip] = await Promise.all([
     Promise.all(MESES.map((_,i)=>loadMonth(i))),
@@ -879,29 +879,82 @@ async function contextoIA(){
   const hipotecas = hip ? Object.values(hip).map(t=>{ const e=estadoHip(t); return { propiedad:t.nombre, banco:t.banco, saldo:Math.round(e.saldo), proximo_pago:e.prox?Math.round(e.prox.pago):0, fecha_proximo:e.prox?ff(e.prox.fecha):'', meses_restantes:e.restantes, interes_que_falta_pagar:Math.round(e.interesFaltante), tasa_aprox:e.tasa?+e.tasa.toFixed(2):null }; }) : null;
   const propiedades = pro ? pro.map(o=>{ const x={}; for (const k in o) if (!['f','raw','row'].includes(k) && o[k]!=='' && o[k]!=null) x[k]=o[k]; return x; }) : null;
   return JSON.stringify({ año:S.year, hoy:new Date().toLocaleDateString('es-MX'), patrimonio:S.patri, meses, deudas:deu&&deu.map(d=>({ nombre:d.nombre, monto:d.monto, moneda:d.moneda, interes:d.interes, notas:d.notas })), sobres:sob&&sob.map(x=>({ sobre:x.nombre, hay:x.hay, debe_haber:x.debe, notas:x.notas })), propiedades, hipotecas })
-    + `\nMOVIMIENTOS por mes (día|tipo: G=gasto I=ingreso P=pago D=donativo A=ahorro|categoría|descripción|cuenta|monto):\n` + movs.join('\n');
+    + (!conMovs ? '' : `\nMOVIMIENTOS por mes (día|tipo: G=gasto I=ingreso P=pago D=donativo A=ahorro|categoría|descripción|cuenta|monto):\n` + movs.join('\n'));
 }
 /* Chat con respuesta en vivo (va apareciendo mientras escribe) y datos en caché para que la segunda pregunta sea más rápida */
 const AI_CHAT = 'claude-opus-5-5';
+/* Modelos: el rápido y barato para el día a día; el experto (más caro) solo si lo prendes */
+const AI_RAPIDO = 'claude-sonnet-5-5', AI_EXPERTO = 'claude-opus-5-5';
+const PRECIO_IA = { 'claude-sonnet-5-5':[2,10,0.1], 'claude-opus-5-5':[4,20,0.05] }; // USD por millón: entrada, salida, fracción por leer de caché
+const USD_MXN = 18; // aproximado, solo para mostrarte cuánto costó
+const quitaAcentos = x => String(x||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
+const TOOLS_CHAT = [{ name:'movimientos',
+  description:'Busca en TODOS los movimientos del Excel del año y regresa totales EXACTOS ya sumados por código (total, por mes, por categoría, por cuenta, por tipo) y la lista de movimientos. Úsala siempre que pregunten por un comercio, una descripción, una cuenta, un rango de meses, los gastos más grandes o el detalle de una categoría. Todos los filtros son opcionales y se combinan.',
+  input_schema:{ type:'object', properties:{
+    meses:{ type:'array', items:{ type:'integer', minimum:1, maximum:12 }, description:'Meses 1-12. Vacío = todo el año.' },
+    tipo:{ type:'array', items:{ type:'string', enum:['gasto','pago','donativo','ahorro','ingreso'] }, description:'Tipos de movimiento. Vacío = todos.' },
+    categoria:{ type:'string', description:'Parte del nombre de la categoría (sin importar acentos ni mayúsculas).' },
+    texto:{ type:'string', description:'Parte del texto a buscar en la descripción o en la categoría, por ejemplo un comercio.' },
+    cuenta:{ type:'string', description:'Parte del nombre de la cuenta o tarjeta.' },
+    min_monto:{ type:'number' },
+    orden:{ type:'string', enum:['monto','fecha'], description:'Orden de la lista. Por defecto monto, de mayor a menor.' },
+    limite:{ type:'integer', description:'Cuántos movimientos listar (por defecto 30, máximo 200). Los totales siempre incluyen todos.' } } } }];
+function herramientaChat(nombre, a){
+  try {
+    if (nombre !== 'movimientos') return { error:'Herramienta desconocida' };
+    a = a || {}; const N = quitaAcentos; const meses = (a.meses||[]).map(Number).filter(Boolean), tipos = (a.tipo||[]).map(N);
+    const cat = N(a.categoria), tx = N(a.texto), cu = N(a.cuenta), min = +a.min_monto || 0; const L = [];
+    for (let i=0;i<12;i++) { if (meses.length && !meses.includes(i+1)) continue; const M = S.months && S.months[i]; if (!M) continue;
+      for (const T of TIPOS) { if (tipos.length && !tipos.includes(N(T.k))) continue;
+        for (const r of (M[T.k]||{rows:[]}).rows) { if (!r.monto) continue; const c = r.cat || 'Por clasificar';
+          if (cat && !N(c).includes(cat)) continue; if (tx && !(N(r.desc).includes(tx) || N(c).includes(tx))) continue;
+          if (cu && !N(r.cuenta).includes(cu)) continue; if (Math.abs(r.monto) < min) continue;
+          L.push({ mes:i+1, dia: r.fecha ? r.fecha.getDate() : null, tipo:T.k, categoria:c, descripcion:String(r.desc||'').slice(0,60), cuenta:r.cuenta||'', monto:Math.round(r.monto*100)/100 }); } } }
+    const suma = (k) => { const o = {}; for (const x of L) o[x[k]] = Math.round((o[x[k]]||0) + x.monto); return Object.fromEntries(Object.entries(o).sort((p,q)=>q[1]-p[1])); };
+    const lim = Math.min(200, Math.max(1, +a.limite || 30));
+    L.sort(a.orden === 'fecha' ? (p,q)=>(p.mes-q.mes)||((p.dia||0)-(q.dia||0)) : (p,q)=>q.monto-p.monto);
+    const porCat = suma('categoria'), pc = Object.entries(porCat);
+    return { año:S.year, total: Math.round(L.reduce((t,x)=>t+x.monto,0)), cuantos:L.length, por_tipo:suma('tipo'), por_mes:suma('mes'),
+      por_categoria: Object.fromEntries(pc.slice(0,30)), ...(pc.length>30 ? { otras_categorias: pc.length-30 } : {}), por_cuenta:suma('cuenta'),
+      movimientos: L.slice(0, lim), ...(L.length > lim ? { nota:`Lista recortada a ${lim} de ${L.length}; los totales sí incluyen todos.` } : {}) };
+  } catch(e) { return { error: e.message }; }
+}
 async function claudeVivo(messages, system, onText){
   const key = ls.get('aikey'); if (!key) throw new Error('Falta tu clave de IA. Pégala en Ajustes → Clave de IA.');
+  const experto = !!ls.get('iaExperto', false), model = experto ? AI_EXPERTO : AI_RAPIDO;
+  const conv = messages.slice(); let out = ''; const uso = { in:0, cw:0, cr:0, out:0 };
   const pedir = piensa => fetch('https://api.anthropic.com/v1/messages', { method:'POST', headers:{ 'x-api-key':key, 'anthropic-version':'2023-06-01', 'content-type':'application/json', 'anthropic-dangerous-direct-browser-access':'true' },
-    body: JSON.stringify({ model:AI_CHAT, max_tokens: piensa ? 16000 : 4000, stream:true, ...(piensa ? { thinking:{ type:'enabled', budget_tokens:8000 } } : {}), system:[{ type:'text', text:system, cache_control:{ type:'ephemeral' } }], messages }) });
-  // Primero con "pensar a fondo"; si la cuenta no lo permite, sin él
-  let r = await pedir(true);
-  if (!r.ok) { const j0 = await r.clone().json().catch(()=>({})); if (r.status === 400 && /thinking|budget/i.test(JSON.stringify(j0))) r = await pedir(false); }
-  if (!r.ok) { const j = await r.json().catch(()=>({})); const m = (j.error&&j.error.message) || String(r.status);
-    if (/credit balance|billing|purchase credits/i.test(m)) throw new Error('IA: Se acabó el saldo de tu cuenta de Claude (Anthropic), la que contesta en este chat. Es distinto del saldo de OpenAI, que solo es para el micrófono. Recárgalo en console.anthropic.com → Settings → Billing → Buy credits, y vuelve a preguntar.');
-    if (r.status === 401 || /api.key|x-api-key|authentication/i.test(m)) throw new Error('IA: Tu clave de Claude no es válida. Revísala en Ajustes → Clave de IA.');
-    if (r.status === 429 || r.status === 529 || /overloaded|rate limit/i.test(m)) throw new Error('IA: Claude está saturado en este momento. Espera un minuto y vuelve a preguntar.');
-    throw new Error('IA: ' + m); }
-  const rd = r.body.getReader(), dec = new TextDecoder(); let buf = '', out = '';
-  for (;;) { const { done, value } = await rd.read(); if (done) break; buf += dec.decode(value, { stream:true });
-    let k; while ((k = buf.indexOf('\n')) >= 0) { const line = buf.slice(0,k).trim(); buf = buf.slice(k+1);
-      if (!line.startsWith('data:')) continue; try { const ev = JSON.parse(line.slice(5));
-        if (ev.type==='content_block_delta' && ev.delta && ev.delta.type==='text_delta') { out += ev.delta.text; onText(out); }
-        if (ev.type==='content_block_start' && ev.content_block && ev.content_block.type==='thinking' && !out) onText(null, 'pensando');
-        if (ev.type==='error') throw new Error('IA: '+(ev.error&&ev.error.message||'error')); } catch(e) { if (/^IA:/.test(e.message)) throw e; } } }
+    body: JSON.stringify({ model, max_tokens: piensa ? 16000 : 4000, stream:true, ...(piensa ? { thinking:{ type:'enabled', budget_tokens:6000 } } : {}),
+      system:[{ type:'text', text:system, cache_control:{ type:'ephemeral' } }], tools:TOOLS_CHAT, messages:conv }) });
+  for (let vuelta = 0; vuelta < 6; vuelta++) {
+    let r = await pedir(experto);
+    if (!r.ok && experto) { const j0 = await r.clone().json().catch(()=>({})); if (r.status === 400 && /thinking|budget/i.test(JSON.stringify(j0))) r = await pedir(false); }
+    if (!r.ok) { const j = await r.json().catch(()=>({})); const m = (j.error&&j.error.message) || String(r.status);
+      if (/credit balance|billing|purchase credits/i.test(m)) throw new Error('IA: Se acabó el saldo de tu cuenta de Claude (Anthropic), la que contesta en este chat. Es distinto del saldo de OpenAI, que solo es para el micrófono. Recárgalo en console.anthropic.com → Settings → Billing → Buy credits, y vuelve a preguntar.');
+      if (r.status === 401 || /api.key|x-api-key|authentication/i.test(m)) throw new Error('IA: Tu clave de Claude no es válida. Revísala en Ajustes → Clave de IA.');
+      if (r.status === 429 || r.status === 529 || /overloaded|rate limit/i.test(m)) throw new Error('IA: Claude está saturado en este momento. Espera un minuto y vuelve a preguntar.');
+      throw new Error('IA: ' + m); }
+    const rd = r.body.getReader(), dec = new TextDecoder(); let buf = '', stop = null, outMsg = 0; const bl = [];
+    for (;;) { const { done, value } = await rd.read(); if (done) break; buf += dec.decode(value, { stream:true });
+      let k; while ((k = buf.indexOf('\n')) >= 0) { const line = buf.slice(0,k).trim(); buf = buf.slice(k+1);
+        if (!line.startsWith('data:')) continue; let ev; try { ev = JSON.parse(line.slice(5)); } catch(e) { continue; }
+        if (ev.type === 'error') throw new Error('IA: ' + (ev.error&&ev.error.message || 'error'));
+        if (ev.type === 'message_start' && ev.message && ev.message.usage) { const u = ev.message.usage; uso.in += u.input_tokens||0; uso.cw += u.cache_creation_input_tokens||0; uso.cr += u.cache_read_input_tokens||0; }
+        else if (ev.type === 'content_block_start') { const b = Object.assign({}, ev.content_block); if (b.type==='text') b.text = ''; if (b.type==='thinking') { b.thinking = ''; b.signature = b.signature||''; if (!out) onText(null, 'pensando'); } if (b.type==='tool_use') { b._json = ''; onText(out || null, 'buscando'); } bl[ev.index] = b; }
+        else if (ev.type === 'content_block_delta' && ev.delta) { const b = bl[ev.index]; if (!b) continue; const d = ev.delta;
+          if (d.type==='text_delta') { b.text += d.text; out += d.text; onText(out); }
+          else if (d.type==='thinking_delta') b.thinking += d.thinking; else if (d.type==='signature_delta') b.signature = d.signature; else if (d.type==='input_json_delta') b._json += d.partial_json; }
+        else if (ev.type === 'message_delta') { if (ev.delta && ev.delta.stop_reason) stop = ev.delta.stop_reason; if (ev.usage && ev.usage.output_tokens) outMsg = ev.usage.output_tokens; } } }
+    uso.out += outMsg;
+    if (stop !== 'tool_use') break;
+    const content = bl.filter(Boolean).map(b => b.type==='tool_use' ? { type:'tool_use', id:b.id, name:b.name, input:(()=>{ try { return b._json ? JSON.parse(b._json) : {}; } catch(e) { return {}; } })() }
+      : b.type==='text' ? (b.text ? { type:'text', text:b.text } : null) : b.type==='thinking' ? { type:'thinking', thinking:b.thinking, signature:b.signature } : b.type==='redacted_thinking' ? b : null).filter(Boolean);
+    conv.push({ role:'assistant', content });
+    conv.push({ role:'user', content: content.filter(b=>b.type==='tool_use').map(b=>({ type:'tool_result', tool_use_id:b.id, content: JSON.stringify(herramientaChat(b.name, b.input)) })) });
+    if (out && !/\n\s*$/.test(out)) out += '\n\n';
+  }
+  const P = PRECIO_IA[model] || [4,20,0.1];
+  S.ultimoCosto = ((uso.in + uso.cw*1.25 + uso.cr*P[2]) * P[0] + uso.out * P[1]) / 1e6 * USD_MXN;
   return out;
 }
 /* ===== Voz: escuchar (micrófono) y hablar ===== */
@@ -1116,7 +1169,7 @@ function mensajeHTML(t, enVivo){
   return h;
 }
 
-const SYS_CHAT = () => `Eres el asistente financiero personal de Joseph (Ciudad de México). Responde en español mexicano, corto, directo y con cifras en pesos con comas. Piensa con cuidado antes de dar números: suma y filtra usando la lista de MOVIMIENTOS cuando pregunten por algo específico (un comercio, una cuenta, una fecha). "Resultado" del mes = ingresos − pagos. Puedes comparar meses, detectar gastos raros o repetidos, y explicar deudas, sobres, propiedades e hipotecas. Usa SOLO estos datos de su Excel ${S.year}; si algo no está, dilo. No uses tablas markdown.
+const SYS_CHAT = () => `Eres el asistente financiero personal de Joseph (Ciudad de México). Responde en español mexicano, corto, directo y con cifras en pesos con comas. Piensa con cuidado antes de dar números: para algo específico (un comercio, una descripción, una cuenta, un mes, los movimientos más grandes, el detalle de una categoría) usa la herramienta movimientos: sus totales ya vienen sumados exactos por código, úsalos tal cual y no los vuelvas a sumar. En DATOS tienes los totales por mes y por categoría. Maaser son los donativos. "Resultado" del mes = ingresos − pagos. Puedes comparar meses, detectar gastos raros o repetidos, y explicar deudas, sobres, propiedades e hipotecas. Usa SOLO estos datos de su Excel ${S.year}; si algo no está, dilo. No uses tablas markdown.
 Habla con Joseph como un asesor financiero brillante y de confianza: entiende lo que de verdad quiere saber aunque lo diga largo, desordenado o por voz (puede dictar varios minutos), razona paso a paso con sus datos reales antes de responder, verifica tus sumas, y si algo es ambiguo di qué supusiste. Da la respuesta directa primero y luego el detalle que haga falta; si te pide análisis o consejo, sé completo y concreto (números, comparaciones, qué haría y por qué). Si la pregunta es simple, contesta corto. Frases naturales, sin símbolos raros, porque a veces escucha la respuesta en voz alta.
 GRÁFICAS: cuando la respuesta compare cantidades (por mes, por categoría, por cuenta, por propiedad, sobres, deudas) o muestre una tendencia, agrega UNA gráfica al final con exactamente este formato:
 \`\`\`grafica
@@ -1187,11 +1240,12 @@ async function vChat(){
   <div class="pad narrow" style="display:flex;flex-direction:column;gap:10px">
    ${ls.get('aikey')?'':'<div class="warn small">Pega tu clave de IA en Ajustes para usar el chat.</div>'}
    ${ls.get('oaikey')?'':'<div class="warn small"><b>Para que el micrófono nunca falle:</b> activa el micrófono de alta precisión en <a href="#" data-go="ajustes">Ajustes</a>. El micrófono de Safari se queda sordo seguido en iPhone.</div>'}
-   <div id="cl" style="display:flex;flex-direction:column;gap:8px">${S.chat.length?S.chat.map(m=>`<div class="card" style="${m.role==='user'?'align-self:flex-end;background:#EAF2FF;border-color:#CFE0FF;max-width:85%':'max-width:100%;width:100%;box-sizing:border-box'};white-space:pre-wrap;font-size:15px;line-height:1.45">${m.role==='user'?esc(m.content):mensajeHTML(m.content)}</div>`).join('') + ((()=>{ const u = S.chat[S.chat.length-1]; const L = u && u.role==='assistant' ? sugerenciasDe(u.content) : []; return L.length ? `<div style="display:flex;flex-direction:column;align-items:flex-start;gap:6px;margin-top:2px"><div class="small mut" style="margin-left:4px">¿Quieres saber algo más?</div>${L.map(x=>`<button class="chip" data-sug="${esc(x)}" style="height:auto;min-height:36px;padding:8px 14px;white-space:normal;text-align:left;line-height:1.3">${esc(x)} →</button>`).join('')}</div>` : ''; })()):`<div class="small mut">Toca el micrófono y pregúntale con tu voz. Ejemplos: “¿Cuánto gasté en octubre?”, “Compárame mis gastos por mes”, “¿En qué categorías gasto más?”, “¿Qué hipoteca me conviene abonar?”</div>`}</div>
+   <div id="cl" style="display:flex;flex-direction:column;gap:8px">${S.chat.length?S.chat.map(m=>`<div class="card" style="${m.role==='user'?'align-self:flex-end;background:#EAF2FF;border-color:#CFE0FF;max-width:85%':'max-width:100%;width:100%;box-sizing:border-box'};white-space:pre-wrap;font-size:15px;line-height:1.45">${m.role==='user'?esc(m.content):mensajeHTML(m.content)}${m.role!=='user' && m.costo!=null ? `<div class="small mut" style="margin-top:6px;font-size:12px">Costo de esta respuesta: ≈ $${m.costo < 0.1 ? '0.1' : m.costo.toFixed(m.costo<10?2:0)} pesos</div>` : ''}</div>`).join('') + ((()=>{ const u = S.chat[S.chat.length-1]; const L = u && u.role==='assistant' ? sugerenciasDe(u.content) : []; return L.length ? `<div style="display:flex;flex-direction:column;align-items:flex-start;gap:6px;margin-top:2px"><div class="small mut" style="margin-left:4px">¿Quieres saber algo más?</div>${L.map(x=>`<button class="chip" data-sug="${esc(x)}" style="height:auto;min-height:36px;padding:8px 14px;white-space:normal;text-align:left;line-height:1.3">${esc(x)} →</button>`).join('')}</div>` : ''; })()):`<div class="small mut">Toca el micrófono y pregúntale con tu voz. Ejemplos: “¿Cuánto gasté en octubre?”, “Compárame mis gastos por mes”, “¿En qué categorías gasto más?”, “¿Qué hipoteca me conviene abonar?”</div>`}</div>
    <div id="oyendo" style="display:none" class="card"><div class="row"><b style="display:flex;align-items:center;gap:8px"><span class="pulso"></span> Grabando… habla con calma</b><button class="chip" id="cancelaO">Cancelar</button></div><div id="oyendoT" style="font-size:17px;line-height:1.45;min-height:48px;max-height:40vh;overflow:auto;color:var(--tx);white-space:pre-wrap"></div><div class="small mut">No se detiene aunque te quedes pensando. Toca <b>■</b> para revisar el texto o <b>↑</b> para mandarlo.</div><div class="grid2"><button class="btn ghost" id="paraO" aria-label="Detener y revisar">■ Detener</button><button class="btn" id="mandaO" aria-label="Enviar">Enviar ↑</button></div></div>
    <div style="display:flex;gap:8px;align-items:center"><button class="btn" id="mic" aria-label="Hablar" style="width:64px;min-width:64px;height:64px;border-radius:32px;padding:0;display:flex;align-items:center;justify-content:center;background:var(--gr)">${svg('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',28)}</button><input class="in" id="qq" placeholder="Escribe tu pregunta" autocomplete="off"><button class="btn sm" id="sq" style="width:auto;padding:0 16px">Enviar</button></div>
    <button class="btn sm ghost" id="calla" style="display:${S.hablando?'':'none'}">■ Callar</button>
    <div class="card small" style="display:flex;flex-direction:column;gap:8px">
+     <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="experto" ${ls.get('iaExperto',false)?'checked':''} style="width:20px;height:20px;accent-color:var(--gr)"> <span>Modo experto <span class="mut">(más inteligente para análisis grandes, pero ~5 veces más caro)</span></span></label>
      <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="voz" ${ls.get('voz',false)?'checked':''} style="width:20px;height:20px;accent-color:var(--gr)"> Contestarme en voz alta</label>
      <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="conv" ${conv?'checked':''} style="width:20px;height:20px;accent-color:var(--gr)"> Modo plática: después de contestarme, vuelve a escucharme</label>
      <label class="f" style="display:none">Antes de mandar tu pregunta, esperar callado<select class="in" id="vozEsp" style="height:40px;font-size:14px">${[[2500,'2.5 segundos (rápido)'],[3500,'3.5 segundos (normal)'],[5000,'5 segundos'],[7000,'7 segundos (con calma)']].map(([v,l])=>`<option value="${v}" ${+ls.get('vozEspera',3500)===v?'selected':''}>${l}</option>`).join('')}</select></label>
@@ -1207,9 +1261,9 @@ async function vChat(){
     cl.insertAdjacentHTML('beforeend','<div class="card" id="vivo" style="width:100%;box-sizing:border-box;white-space:pre-wrap;font-size:15px;line-height:1.45"><div class="spin"></div><div class="small mut" style="text-align:center;margin-top:6px">Revisando tus datos…</div></div>'); scrollTo(0, document.body.scrollHeight);
     let ans = '';
     try {
-      if (!S.ctxIA || Date.now()-S.ctxIA.t > 5*60000) S.ctxIA = { t:Date.now(), txt: await contextoIA() };
-      let ultimo = 0; ans = await claudeVivo(S.chat.map(m=>({role:m.role, content:m.content})), SYS_CHAT(), (t, est)=>{ const v=$('#vivo'); if(!v) return; if (t == null) { v.innerHTML = '<div class="spin"></div><div class="small mut" style="text-align:center;margin-top:6px">Pensando a fondo…</div>'; return; } v.innerHTML = mensajeHTML(t, true); if (Date.now()-ultimo>300) { ultimo=Date.now(); scrollTo(0, document.body.scrollHeight); } });
-      S.chat.push({ role:'assistant', content:ans }); } catch(e) { S.chat.push({ role:'assistant', content:'⚠ '+e.message }); ans=''; }
+      if (!S.ctxIA || Date.now()-S.ctxIA.t > 5*60000) S.ctxIA = { t:Date.now(), txt: await contextoIA(false) };
+      let ultimo = 0; ans = await claudeVivo(S.chat.map(m=>({role:m.role, content:m.content})), SYS_CHAT(), (t, est)=>{ const v=$('#vivo'); if(!v) return; if (t == null || est === 'buscando') { if (t && est === 'buscando') { v.innerHTML = mensajeHTML(t, true) + '<div class="small mut" style="margin-top:6px">🔎 Buscando en tus movimientos…</div>'; return; } v.innerHTML = '<div class="spin"></div><div class="small mut" style="text-align:center;margin-top:6px">' + (est === 'buscando' ? '🔎 Buscando en tus movimientos…' : 'Pensando a fondo…') + '</div>'; return; } v.innerHTML = mensajeHTML(t, true); if (Date.now()-ultimo>300) { ultimo=Date.now(); scrollTo(0, document.body.scrollHeight); } });
+      S.chat.push({ role:'assistant', content:ans, costo:S.ultimoCosto }); } catch(e) { S.chat.push({ role:'assistant', content:'⚠ '+e.message }); ans=''; }
     histPoner();
     vChat(); scrollTo(0, document.body.scrollHeight);
     if (ans) hablar(sinSugerencias(ans), ()=>{ if (ls.get('vozConv',false) && S.view==='chat') setTimeout(()=>{ if (S.view==='chat' && !S.oido) oir(); }, 400); });
@@ -1234,6 +1288,7 @@ async function vChat(){
   $('#mandaO').onclick=()=>{ S.oirAccion='enviar'; S.oido&&S.oido.terminar&&S.oido.terminar(); };
   $('#cancelaO').onclick=()=>{ S.oirAccion='cancelar'; if(S.oido) (S.oido.terminar||S.oido.cancelar)(); $('#oyendo').style.display='none'; micEstado(false); };
   $('#calla').onclick=callarVoz;
+  $('#experto').onchange=e=>ls.set('iaExperto', e.target.checked);
   const nv=$('#nuevo'); if (nv) nv.onclick=()=>{ callarVoz(); S.chat=[]; S.chatId=null; vChat(); };
   $('#hist').onclick=()=>{ callarVoz(); S.histQ=''; histSync().then(()=>{ if (S.chatVista==='hist') vHistorial(); }); vHistorial(); };
   document.querySelectorAll('[data-sug]').forEach(b=>b.onclick=()=>send(b.dataset.sug));
