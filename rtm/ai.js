@@ -2,7 +2,7 @@
    recuerda preferencias, conoce la pantalla actual y ejecuta acciones con confirmación. */
 (() => {
 const S = RTM.S, V = RTM.V, A = RTM.A, esc = RTM.esc, $ = s => document.querySelector(s);
-const AI_MODEL = 'claude-opus-5-5';
+const AI_MODEL = RTM.AI_MODEL = 'claude-opus-5-5';
 const lsGet = k => { try { const v = localStorage.getItem(k); return v == null ? null : JSON.parse(v); } catch { return null; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 const keyDoc = () => (S.me && RTM.get && RTM.get('aimem', 'keys-' + S.me)) || null;
