@@ -158,7 +158,7 @@ a{color:#007AFF}
 </head>
 <body>
 <div id="app"></div>
-<script>(function(){var V='202612232008';function chk(){try{fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():V}).then(function(t){t=(t||'').trim();if(t&&t!==V&&sessionStorage.getItem('fin-upd')!==t){sessionStorage.setItem('fin-upd',t);var u=new URL(location.href);u.searchParams.set('v',t);location.replace(u.toString())}}).catch(function(){})}catch(e){}}chk();document.addEventListener('visibilitychange',function(){if(!document.hidden)chk()})})();</script>
+<script>(function(){var V='202612232009';function chk(){try{fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():V}).then(function(t){t=(t||'').trim();if(t&&t!==V&&sessionStorage.getItem('fin-upd')!==t){sessionStorage.setItem('fin-upd',t);var u=new URL(location.href);u.searchParams.set('v',t);location.replace(u.toString())}}).catch(function(){})}catch(e){}}chk();document.addEventListener('visibilitychange',function(){if(!document.hidden)chk()})})();</script>
 <script>
 'use strict';
 /* ===== Configuración ===== */
@@ -890,7 +890,11 @@ async function claudeVivo(messages, system, onText){
   // Primero con "pensar a fondo"; si la cuenta no lo permite, sin él
   let r = await pedir(true);
   if (!r.ok) { const j0 = await r.clone().json().catch(()=>({})); if (r.status === 400 && /thinking|budget/i.test(JSON.stringify(j0))) r = await pedir(false); }
-  if (!r.ok) { const j = await r.json().catch(()=>({})); throw new Error('IA: ' + ((j.error&&j.error.message) || r.status)); }
+  if (!r.ok) { const j = await r.json().catch(()=>({})); const m = (j.error&&j.error.message) || String(r.status);
+    if (/credit balance|billing|purchase credits/i.test(m)) throw new Error('IA: Se acabó el saldo de tu cuenta de Claude (Anthropic), la que contesta en este chat. Es distinto del saldo de OpenAI, que solo es para el micrófono. Recárgalo en console.anthropic.com → Settings → Billing → Buy credits, y vuelve a preguntar.');
+    if (r.status === 401 || /api.key|x-api-key|authentication/i.test(m)) throw new Error('IA: Tu clave de Claude no es válida. Revísala en Ajustes → Clave de IA.');
+    if (r.status === 429 || r.status === 529 || /overloaded|rate limit/i.test(m)) throw new Error('IA: Claude está saturado en este momento. Espera un minuto y vuelve a preguntar.');
+    throw new Error('IA: ' + m); }
   const rd = r.body.getReader(), dec = new TextDecoder(); let buf = '', out = '';
   for (;;) { const { done, value } = await rd.read(); if (done) break; buf += dec.decode(value, { stream:true });
     let k; while ((k = buf.indexOf('\n')) >= 0) { const line = buf.slice(0,k).trim(); buf = buf.slice(k+1);
