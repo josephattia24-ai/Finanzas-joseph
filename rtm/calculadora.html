@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Calculadora de paquetes</title>
+<meta name="claude:search" content="Calculadora interactiva para negociar la compra de departamentos: paquetes de terminados, preventas y unidades de dueños con prisa. Con barras deslizables se mueve la oferta por depto, la renta, el precio de mercado y el crédito, y en vivo muestra el precio máximo, la ganancia al revender, el flujo mensual al rentar y una gráfica. Permite guardar y comparar escenarios. Estilo de app de iPhone.">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#F2F2F7,#000);--card:light-dark(#fff,#1C1C1E);--ink:light-dark(#1C1C1E,#F2F2F7);--mut:light-dark(#6B6B70,#A1A1A8);--line:light-dark(#E5E5EA,#38383A);--g:light-dark(#3F6447,#86B892);--g2:light-dark(#EAF1EB,#1E2A21);--red:light-dark(#C9362B,#FF7B70);--red2:light-dark(#FDECEA,#3A1D1A);--amb:light-dark(#94650F,#E5B860);--amb2:light-dark(#FBF1DE,#33280F);--gold:light-dark(#9A7B45,#D9B878)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased;overflow-x:clip}
+.num{font-variant-numeric:tabular-nums}
+.w{max-width:1120px;margin:0 auto}
+.card{background:var(--card);border-radius:20px;padding:18px}
+.card h2{margin:0 0 2px;font-size:20px}.card .s{color:var(--mut);font-size:14px;margin:0 0 12px}
+button{font:inherit;cursor:pointer}
+button:focus-visible,input:focus-visible{outline:2px solid var(--g);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{background:var(--g);color:#fff;padding:26px 16px 80px}
+header h1{margin:0;font-size:clamp(28px,5vw,40px);line-height:1.06;font-weight:700}
+header p{margin:8px 0 0;opacity:.9;max-width:60ch}
+.ex{display:flex;gap:8px;overflow-x:auto;margin-top:16px;padding-bottom:2px}
+.ex button{flex:none;border:0;border-radius:18px;padding:9px 15px;font-size:15px;font-weight:600;background:rgb(255 255 255 / .18);color:#fff;min-height:40px}
+.ex button.on{background:#fff;color:#2E4A34}
+</style>
+<header><div class="w">
+<h1>¿Cuánto ofrecer por el deal?</h1>
+<p>Mueve las barras y ve en vivo cuánto ganan, si la renta paga la hipoteca y hasta dónde pueden llegar.</p>
+<div class="ex" id="ex" role="group" aria-label="Tipos de deal"></div>
+<p id="exd" style="font-size:15px;min-height:2.9em;margin-top:10px"></p>
+</div></header>
+
+<style>
+main{padding:0 16px 40px;margin-top:-60px;display:grid;gap:14px}
+.sim{padding:20px}
+.simtop{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:10px}
+.simtop .l{font-size:13px;font-weight:600;color:var(--mut)}
+.big{font-size:clamp(38px,8vw,56px);font-weight:700;line-height:1;letter-spacing:-1px;margin-top:4px}
+.big small{font-size:16px;color:var(--mut);font-weight:600;letter-spacing:0}
+.disc{font-size:15px;font-weight:600;padding:6px 12px;border-radius:14px;transition:background .3s,color .3s}
+.track{position:relative;margin:20px 0 8px;padding-top:38px}
+.track input{width:100%}
+.mk{position:absolute;top:0;transform:translateX(-50%);font-size:11px;font-weight:600;white-space:nowrap;color:var(--mut);pointer-events:none}
+.mk.r2{top:16px}.mk::after{content:"";position:absolute;left:50%;top:17px;width:2px;height:20px;}.mk.r2::after{height:4px}.mk::after{background:currentColor;border-radius:1px}
+.mk.g{color:var(--g)}.mk.a{color:var(--amb)}.mk.b{color:var(--gold)}
+.ends{display:flex;justify-content:space-between;font-size:12px;color:var(--mut)}
+.verd{margin-top:14px;border-radius:14px;padding:12px 14px;font-weight:600;font-size:15px;transition:background .3s,color .3s}
+.ok{background:var(--g2);color:var(--g)}.mid{background:var(--amb2);color:var(--amb)}.bad{background:var(--red2);color:var(--red)}
+.kp{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:14px}
+.kp div{background:var(--bg);border-radius:14px;padding:12px 14px}
+.kp span{display:block;font-size:12px;color:var(--mut);font-weight:600}
+.kp b{display:block;font-size:21px;margin-top:2px}
+.kp em{font-style:normal;font-size:12px;color:var(--mut)}
+.pos{color:var(--g)}.neg{color:var(--red)}
+.qb{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+.qb button{border:0;border-radius:16px;padding:8px 13px;font-size:14px;font-weight:600;background:var(--g2);color:var(--g);min-height:38px}
+input[type=range]{-webkit-appearance:none;appearance:none;height:30px;background:transparent}
+input[type=range]::-webkit-slider-runnable-track{height:8px;border-radius:4px;background:linear-gradient(90deg,var(--g) var(--p,50%),var(--line) var(--p,50%))}
+input[type=range]::-moz-range-track{height:8px;border-radius:4px;background:linear-gradient(90deg,var(--g) var(--p,50%),var(--line) var(--p,50%))}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:28px;height:28px;border-radius:50%;background:#fff;border:0;margin-top:-10px;box-shadow:0 1px 4px rgb(0 0 0 / .3),0 0 0 1px rgb(0 0 0 / .05)}
+input[type=range]::-moz-range-thumb{width:28px;height:28px;border-radius:50%;background:#fff;border:0;box-shadow:0 1px 4px rgb(0 0 0 / .3)}
+.sim input[type=range]::-webkit-slider-thumb{width:34px;height:34px;margin-top:-13px}
+</style>
+<main class="w">
+<section class="card sim" aria-live="polite">
+ <div class="simtop">
+  <div><div class="l">Si ofrecen por depto</div><div class="big num" id="ofv">—</div></div>
+  <div class="disc num" id="disc">—</div>
+ </div>
+ <div class="track" id="trk">
+  <input type="range" id="of" min="0" max="1000" step="1" aria-label="Oferta por departamento">
+ </div>
+ <div class="ends num"><span id="lo"></span><span id="hi"></span></div>
+ <div class="verd" id="verd"></div>
+ <div class="kp">
+  <div><span>Ganan al revender (por depto)</span><b class="num" id="k1">—</b><em id="k1b"></em></div>
+  <div><span>Ganancia de todo el paquete</span><b class="num" id="k2">—</b><em id="k2b"></em></div>
+  <div><span>Si lo rentan, cada mes</span><b class="num" id="k3">—</b><em id="k3b"></em></div>
+  <div><span>Dinero que necesitan</span><b class="num" id="k4">—</b><em id="k4b"></em></div>
+ </div>
+ <div class="qb">
+  <button type="button" data-q="open">Abrir en 10% abajo del máximo</button>
+  <button type="button" data-q="rev">Ir al máximo para revender</button>
+  <button type="button" data-q="ren">Ir al máximo para rentar</button>
+  <button type="button" data-q="list">Precio de lista</button>
+ </div>
+</section>
+
+<style>
+.two{display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:900px){.two{grid-template-columns:minmax(0,6fr) minmax(0,5fr)}}
+#ch{width:100%;height:260px;display:block}
+.lg{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--mut);margin-top:6px}
+.lg i{display:inline-block;width:12px;height:3px;border-radius:2px;vertical-align:middle;margin-right:5px}
+.fs{display:grid;gap:14px}
+.f{display:grid;gap:2px}
+.f .t{display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-size:14px}
+.f .t span{color:var(--mut)}
+.f .t input{width:9.5em;text-align:right;font:inherit;font-weight:700;font-size:16px;color:var(--ink);background:var(--bg);border:0;border-radius:10px;padding:6px 10px;min-height:36px}
+.grp{font-size:13px;font-weight:700;color:var(--g);margin-top:6px}
+.seg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));background:var(--bg);border-radius:12px;padding:3px;gap:3px}
+.seg button{border:0;background:none;min-height:38px;border-radius:9px;font-size:15px;font-weight:600;color:var(--ink)}
+.seg button.on{background:var(--card);box-shadow:0 1px 3px rgb(0 0 0 / .14)}
+</style>
+<div class="two">
+ <section class="card">
+  <h2>Ganancia según lo que ofrezcan</h2>
+  <p class="s">Cada punto de la línea es un precio de compra. El punto es tu oferta de arriba.</p>
+  <svg id="ch" role="img" aria-label="Gráfica de ganancia contra precio de oferta"></svg>
+  <div class="lg"><span><i style="background:var(--g)"></i>Ganancia al revender, por depto</span><span><i style="background:var(--gold)"></i>Flujo mensual al rentar × 12</span></div>
+  <div class="bars" id="bars" style="margin-top:16px"></div>
+ </section>
+ <section class="card">
+  <h2>Los números del deal</h2>
+  <p class="s">Arrastra o escribe. Todo se recalcula al momento.</p>
+  <div class="grp">¿Para qué lo compran?</div>
+  <div class="seg" id="obj" role="group" aria-label="Objetivo">
+   <button type="button" data-o="v" class="on">Revender</button><button type="button" data-o="r">Rentar</button><button type="button" data-o="a">Las dos</button>
+  </div>
+  <div class="fs" id="fs"></div>
+ </section>
+</div>
+
+<style>
+.bars{display:grid;gap:10px}
+.bar .t{display:flex;justify-content:space-between;gap:8px;font-size:14px}
+.bar .tr{height:12px;border-radius:6px;background:var(--bg);overflow:hidden;margin-top:4px}
+.bar .tr b{display:block;height:100%;border-radius:6px;transition:width .25s}
+.sc table{width:100%;border-collapse:collapse;font-size:14px}
+.sc th,.sc td{padding:9px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+.sc th:first-child,.sc td:first-child{text-align:left}
+.sc th{font-size:12px;color:var(--mut);font-weight:600}
+.sc .x{border:0;background:none;color:var(--mut);font-size:16px;padding:4px 8px}
+.scroll{overflow-x:auto}
+.save{border:0;border-radius:14px;padding:10px 16px;font-weight:600;background:var(--g);color:#fff;min-height:44px}
+.foot{font-size:13px;color:var(--mut);margin:0}
+</style>
+<section class="card sc">
+ <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+  <div><h2>Comparar escenarios</h2><p class="s" style="margin:0">Guarda la oferta actual y compárala con otras.</p></div>
+  <button type="button" class="save" id="save">Guardar este escenario</button>
+ </div>
+ <div class="scroll" style="margin-top:12px"><table><thead><tr><th>Escenario</th><th>Oferta/depto</th><th>Desc. lista</th><th>Ganancia paquete</th><th>Renta − hipoteca</th><th></th></tr></thead><tbody id="sct"></tbody></table></div>
+ <p class="foot" id="scnone" style="margin-top:10px">Todavía no guardas ninguno.</p>
+</section>
+<p class="foot">Los tres tipos de deal traen números de muestra; cámbialos por los del deal real. Escrituras en CDMX ≈ 7% del valor.</p>
+</main>
+
+<script>
+{
+const $=i=>document.getElementById(i);
+const F=[
+ {g:'El paquete'},
+ {id:'n',l:'Número de deptos',min:1,max:60,step:1},
+ {id:'lista',l:'Precio de lista por depto',min:1e6,max:20e6,step:50000,m:1},
+ {g:'El mercado (lo que investigan)'},
+ {id:'mercado',l:'Precio de uno igual terminado en la zona',min:1e6,max:20e6,step:50000,m:1},
+ {id:'renta',l:'Renta real al mes',min:5000,max:120000,step:500,m:1},
+ {id:'gastos',l:'Gastos de la renta (% de la renta)',min:0,max:40,step:1,p:1},
+ {id:'gc',l:'Escrituras y gastos de compra',min:0,max:12,step:.5,p:1},
+ {g:'Crédito del inversionista'},
+ {id:'tasa',l:'Tasa anual',min:6,max:16,step:.1,p:1},
+ {id:'eng',l:'Enganche',min:10,max:60,step:1,p:1},
+ {id:'plazo',l:'Plazo (años)',min:5,max:30,step:1},
+ {g:'Al revender'},
+ {id:'gan',l:'Ganancia que buscan',min:0,max:40,step:1,p:1},
+ {id:'cv',l:'Costos de venta (comisión, etc.)',min:0,max:12,step:.5,p:1}];
+const EX=[
+ {name:'Paquete de terminados',d:'Varios deptos terminados que no se han vendido en un mismo desarrollo. Se compran juntos y con pago rápido para sacar descuento por volumen. "Precio de lista" es lo que pide el desarrollador por depto.',n:8,lista:4800000,mercado:4900000,renta:26000,gastos:15,gc:7,tasa:10.5,eng:20,plazo:20,gan:15,cv:6},
+ {name:'Preventa antojable',d:'Deptos en preventa en un desarrollo que todo mundo va a querer (buena zona, buen desarrollador). Se compran hoy al precio de preventa y se venden ya terminados. "Precio de lista" es el de preventa y "precio de mercado" lo que valdrá terminado.',n:4,lista:4200000,mercado:5000000,renta:27000,gastos:15,gc:7,tasa:10.5,eng:20,plazo:20,gan:15,cv:6},
+ {name:'Unidad de urgido',d:'Un depto suelto de un dueño que necesita vender ya: la ley del urgido. Aquí se tira a matar: la oferta sale de la calculadora, no de lo que pide. "Precio de lista" es lo que pide el dueño.',n:1,lista:6000000,mercado:6200000,renta:32000,gastos:15,gc:7,tasa:10.5,eng:20,plazo:20,gan:15,cv:6}];
+const st={...EX[0],obj:'v',of:null,ex:0,sc:[]};
+try{const s=JSON.parse(localStorage.getItem('rtm-calc-sc')||'[]');if(Array.isArray(s))st.sc=s}catch(e){}
+const mx=v=>isFinite(v)?'$'+Math.round(v).toLocaleString('es-MX'):'—';
+const sh=v=>{const a=Math.abs(v),s=v<0?'−':'';return !isFinite(v)?'—':a>=1e6?s+'$'+(a/1e6).toFixed(a>=1e7?1:2)+' M':a>=1e3?s+'$'+Math.round(a/1e3)+' mil':s+'$'+Math.round(a)};
+const sg=v=>(v>=0?'+':'−')+mx(Math.abs(v));
+const parse=s=>Number(String(s).replace(/[^\d.\-]/g,''))||0;
+const fill=r=>r.style.setProperty('--p',((r.value-r.min)/(r.max-r.min)*100)+'%');
+
+/* campos: barra + número */
+$('fs').innerHTML=F.map(f=>f.g?`<div class="grp">${f.g}</div>`:`<div class="f"><div class="t"><label for="r_${f.id}"><span>${f.l}</span></label><input id="${f.id}" inputmode="decimal" aria-label="${f.l}"></div><input type="range" id="r_${f.id}" min="${f.min}" max="${f.max}" step="${f.step}" aria-label="${f.l}"></div>`).join('');
+const fmtF=f=>f.m?mx(st[f.id]):f.p?st[f.id]+'%':String(st[f.id]);
+const syncFields=()=>F.forEach(f=>{if(f.g)return;const r=$('r_'+f.id),t=$(f.id);r.value=Math.min(Math.max(st[f.id],f.min),f.max);fill(r);if(document.activeElement!==t)t.value=fmtF(f)});
+F.forEach(f=>{if(f.g)return;const r=$('r_'+f.id),t=$(f.id);
+ r.addEventListener('input',()=>{st[f.id]=+r.value;fill(r);t.value=fmtF(f);changed()});
+ t.addEventListener('input',()=>{const v=parse(t.value);if(v||v===0){st[f.id]=v;r.value=Math.min(Math.max(v,f.min),f.max);fill(r);changed()}});
+ t.addEventListener('change',()=>{t.value=fmtF(f)});
+ t.addEventListener('focus',()=>t.select())});
+
+/* cálculo */
+const pf=(r,n)=>r?r/(1-Math.pow(1+r,-n)):1/n;
+function model(){const i=st.tasa/1200,meses=st.plazo*12,f=pf(i,meses),eng=st.eng/100,gc=st.gc/100,gan=st.gan/100,cv=st.cv/100;
+ const rn=st.renta*(1-st.gastos/100);
+ const maxR=(1-eng)>0?rn/((1-eng)*f):Infinity,maxV=st.mercado*(1-cv)/((1+gc)*(1+gan));
+ const max=st.obj==='v'?maxV:st.obj==='r'?maxR:Math.min(maxR,maxV);
+ const at=p=>({gan:st.mercado*(1-cv)-p*(1+gc),flujo:rn-p*(1-eng)*f,pago:p*(1-eng)*f,bolsa:p*(eng+gc)});
+ return {maxR,maxV,max,rn,at}}
+let M=model();
+const range=()=>{const vals=[st.lista,st.mercado,M.maxR,M.maxV].filter(isFinite);return[Math.min(...vals)*.55,Math.max(...vals)*1.08]};
+let lo=0,hi=1;
+const toP=v=>(v-lo)/(hi-lo)*1000,fromP=p=>lo+p/1000*(hi-lo);
+
+function changed(keepOffer){M=model();[lo,hi]=range();
+ if(st.of==null||!keepOffer&&st._auto)st.of=M.max*.9,st._auto=true;
+ st.of=Math.min(Math.max(st.of,lo),hi);render()}
+function render(){
+ const p=st.of,a=M.at(p),r=$('of');r.value=toP(p);fill(r);
+ $('ofv').innerHTML=mx(p)+' <small>por depto</small>';
+ const d=st.lista?1-p/st.lista:0,dEl=$('disc');
+ dEl.textContent=d>=0?`${(d*100).toFixed(1)}% abajo de lista`:`${(-d*100).toFixed(1)}% arriba de lista`;
+ $('lo').textContent=sh(lo);$('hi').textContent=sh(hi);
+ // marcas en la barra
+ const mks=[['Máx. revender',M.maxV,'g'],['Máx. rentar',M.maxR,'b'],['Lista',st.lista,'a']].filter(m=>isFinite(m[1])&&m[1]>=lo&&m[1]<=hi);
+ $('trk').querySelectorAll('.mk').forEach(e=>e.remove());
+ mks.sort((x,y)=>x[1]-y[1]);let prev=-1e9,row=0;
+ mks.forEach(([t,v,c])=>{const pp=toP(v);row=pp-prev<220?1-row:0;prev=pp;const e=document.createElement('span');e.className='mk '+c+(row?' r2':'');e.style.left=`calc(${toP(v)/10}% + ${(0.5-toP(v)/1000)*30}px)`;e.textContent=t;$('trk').prepend(e)});
+ // veredicto
+ const over=p>M.max+1,v=$('verd');let cls,txt;
+ if(over){cls='bad';txt=`Te pasaste por ${mx(p-M.max)}. Arriba de ${mx(M.max)} el deal ya no da ${st.obj==='r'?'para que la renta pague la hipoteca':'la ganancia que buscan'}.`}
+ else if(p>M.max*.93){cls='mid';txt=`Justo en el límite: estás a ${mx(M.max-p)} del máximo. Aquí ya no subas.`}
+ else{cls='ok';txt=`Buen precio: tienes ${mx(M.max-p)} de margen por depto antes de llegar al máximo.`}
+ v.className='verd '+cls;v.textContent=txt;dEl.className='disc num '+cls;
+ const set=(id,val,cl)=>{const e=$(id);e.textContent=val;e.className='num '+(cl||'')};
+ const pct=a.gan/(p*(1+st.gc/100));
+ set('k1',sg(a.gan),a.gan>=0?'pos':'neg');$('k1b').textContent=`${(pct*100).toFixed(1)}% sobre lo invertido`;
+ set('k2',sh(a.gan*st.n),a.gan>=0?'pos':'neg');$('k2b').textContent=`${st.n} deptos · compra total ${sh(p*st.n)}`;
+ set('k3',sg(a.flujo),a.flujo>=0?'pos':'neg');$('k3b').textContent=`renta neta ${mx(M.rn)} − hipoteca ${mx(a.pago)}`;
+ set('k4',sh(a.bolsa*st.n));$('k4b').textContent=`enganche + escrituras de ${st.n} deptos`;
+ // barras
+ const top=Math.max(M.maxR,M.maxV,st.lista,p)||1;
+ $('bars').innerHTML=[['Máximo para rentar',M.maxR,'var(--gold)'],['Máximo para revender',M.maxV,'var(--g)'],['Precio de lista',st.lista,'var(--amb)'],['Tu oferta',p,'var(--ink)']].map(([t,x,c])=>`<div class="bar"><div class="t"><span>${t}</span><b class="num">${mx(x)}</b></div><div class="tr"><b style="width:${Math.max(2,Math.min(100,x/top*100))}%;background:${c}"></b></div></div>`).join('');
+ draw()}
+
+/* gráfica */
+const svg=$('ch');
+function draw(){const W=svg.clientWidth||600,H=260,pl=58,pr=12,pt=14,pb=30;svg.setAttribute('viewBox',`0 0 ${W} ${H}`);
+ const N=60,xs=[...Array(N+1)].map((_,k)=>lo+(hi-lo)*k/N);
+ const g=xs.map(x=>M.at(x).gan),fl=xs.map(x=>M.at(x).flujo*12);
+ let ymin=Math.min(...g,...fl,0),ymax=Math.max(...g,...fl,0);const pad=(ymax-ymin)*.08||1;ymin-=pad;ymax+=pad;
+ const X=x=>pl+(x-lo)/(hi-lo)*(W-pl-pr),Y=y=>pt+(ymax-y)/(ymax-ymin)*(H-pt-pb);
+ const path=ys=>ys.map((y,k)=>(k?'L':'M')+X(xs[k]).toFixed(1)+' '+Y(y).toFixed(1)).join('');
+ const ticks=4,yt=[...Array(ticks+1)].map((_,k)=>ymin+(ymax-ymin)*k/ticks);
+ const xt=[...Array(4)].map((_,k)=>lo+(hi-lo)*(k+.5)/4);
+ const a=M.at(st.of),cx=X(st.of);
+ svg.innerHTML=`${yt.map(y=>`<line x1="${pl}" x2="${W-pr}" y1="${Y(y)}" y2="${Y(y)}" stroke="var(--line)"/><text x="${pl-8}" y="${Y(y)+4}" text-anchor="end" font-size="11" fill="var(--mut)">${sh(y)}</text>`).join('')}
+ <line x1="${pl}" x2="${W-pr}" y1="${Y(0)}" y2="${Y(0)}" stroke="var(--mut)" stroke-width="1.2"/>
+ ${xt.map(x=>`<text x="${X(x)}" y="${H-8}" text-anchor="middle" font-size="11" fill="var(--mut)">${sh(x)}</text>`).join('')}
+ <path d="${path(fl)}" fill="none" stroke="var(--gold)" stroke-width="2.5" stroke-dasharray="6 4"/>
+ <path d="${path(g)}" fill="none" stroke="var(--g)" stroke-width="3"/>
+ <line x1="${cx}" x2="${cx}" y1="${pt}" y2="${H-pb}" stroke="var(--ink)" stroke-opacity=".25"/>
+ <circle cx="${cx}" cy="${Y(a.gan)}" r="7" fill="var(--g)" stroke="var(--card)" stroke-width="3"/>
+ <circle cx="${cx}" cy="${Y(a.flujo*12)}" r="6" fill="var(--gold)" stroke="var(--card)" stroke-width="3"/>`}
+const ro=new ResizeObserver(draw);ro.observe(svg);
+
+/* oferta */
+$('of').addEventListener('input',e=>{st.of=fromP(+e.target.value);st._auto=false;render()});
+document.querySelector('.qb').addEventListener('click',e=>{const q=e.target.dataset.q;if(!q)return;st._auto=false;
+ st.of=q==='open'?M.max*.9:q==='rev'?M.maxV:q==='ren'?M.maxR:st.lista;changed(true)});
+$('obj').addEventListener('click',e=>{const o=e.target.dataset.o;if(!o)return;st.obj=o;[...$('obj').children].forEach(b=>b.classList.toggle('on',b.dataset.o===o));changed()});
+
+/* ejemplos */
+$('ex').innerHTML=EX.map((x,k)=>`<button type="button" data-k="${k}">${x.name}</button>`).join('');
+const load=k=>{Object.assign(st,EX[k]);st.ex=k;st._auto=true;st.of=null;[...$('ex').children].forEach((b,j)=>b.classList.toggle('on',j===k));$('exd').textContent=EX[k].d;syncFields();changed()};
+$('ex').addEventListener('click',e=>{const b=e.target.closest('button');if(b)load(+b.dataset.k)});
+const unmark=()=>{[...$('ex').children].forEach(b=>b.classList.remove('on'));$('exd').textContent='Tu propio deal: los números son los que tú pusiste.'};
+$('fs').addEventListener('input',unmark);
+
+/* escenarios */
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function drawSc(){const t=$('sct');$('scnone').hidden=!!st.sc.length;
+ t.innerHTML=st.sc.map((s,k)=>`<tr><td>${esc(s.name)}</td><td class="num">${mx(s.of)}</td><td class="num">${(s.d*100).toFixed(1)}%</td><td class="num ${s.g>=0?'pos':'neg'}">${sh(s.g)}</td><td class="num ${s.f>=0?'pos':'neg'}">${sg(s.f)}</td><td><button type="button" class="x" data-k="${k}" aria-label="Quitar">✕</button></td></tr>`).join('')}
+$('save').addEventListener('click',()=>{const a=M.at(st.of);const base=document.querySelector('#ex .on')?EX[st.ex].name:'Mi deal';
+ st.sc.push({name:`${base} · ${sh(st.of)}`,of:st.of,d:st.lista?1-st.of/st.lista:0,g:a.gan*st.n,f:a.flujo});if(st.sc.length>8)st.sc.shift();
+ try{localStorage.setItem('rtm-calc-sc',JSON.stringify(st.sc))}catch(e){}drawSc()});
+$('sct').addEventListener('click',e=>{const b=e.target.closest('.x');if(!b)return;st.sc.splice(+b.dataset.k,1);try{localStorage.setItem('rtm-calc-sc',JSON.stringify(st.sc))}catch(e){}drawSc()});
+
+/* conservar lo capturado si la página se actualiza */
+const snap=()=>{const{sc,...rest}=st;return rest};
+const boot=d=>{if(d&&d.lista){Object.assign(st,d);syncFields();[...$('obj').children].forEach(b=>b.classList.toggle('on',b.dataset.o===st.obj));changed(true)}else load(0);drawSc()};
+const h=window.claude?.hot;h?.snapshot?.(snap);
+h?.ready?h.ready(boot):boot(h?.data);
+}
+</script>
+</body>
+</html>
