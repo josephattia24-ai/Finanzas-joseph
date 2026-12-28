@@ -413,3 +413,19 @@ input[data-act=taskDone]:checked::after{content:"";width:6px;height:11px;border:
 .io-list.list>div{padding:10px 16px;margin:0}
 .big3 .v{font-size:17px;overflow-wrap:anywhere}
 @media (max-width:420px){.io-head h1{font-size:28px}.wd .wv{font-size:22px}.wd.big .wv{font-size:30px}}
+
+/* Micrófono de alta precisión (dictar en campos) */
+.dmhost{position:relative}
+.dmhost>textarea{padding-right:52px}
+.dmq>input{padding-right:46px}
+.dmic{position:absolute;right:8px;bottom:8px;height:36px;min-width:36px;padding:0 10px;border:0;border-radius:18px;display:inline-flex;align-items:center;justify-content:center;gap:6px;background:color-mix(in srgb,var(--g) 12%,transparent);color:var(--g);font:600 14px var(--sys,system-ui);cursor:pointer;z-index:2}
+.dmq>.dmic{top:50%;bottom:auto;transform:translateY(-50%);height:32px;min-width:32px;right:6px}
+.dmic.on{background:var(--g);color:#fff;box-shadow:0 0 0 0 color-mix(in srgb,var(--g) 45%,transparent);animation:dmp 1.6s ease-out infinite}
+.dmic.on .dt{font-variant-numeric:tabular-nums;font-weight:500}
+.dmic:disabled{opacity:.35}
+.dmicx{position:absolute;right:8px;bottom:50px;width:30px;height:30px;border:0;border-radius:15px;background:var(--bg,#F2F2F7);color:var(--mut);font-size:13px;cursor:pointer;z-index:2}
+.dmq>.dmicx{bottom:auto;top:calc(100% + 4px);right:6px}
+.dspin{width:16px;height:16px;border-radius:50%;border:2px solid currentColor;border-right-color:transparent;animation:dms .8s linear infinite}
+@keyframes dmp{70%{box-shadow:0 0 0 9px transparent}100%{box-shadow:0 0 0 0 transparent}}
+@keyframes dms{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.dmic.on,.dspin{animation:none}}

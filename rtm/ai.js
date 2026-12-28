@@ -378,6 +378,7 @@ async function transcribe(blob) { const key = oaKey(); const ext = /mp4|m4a|aac/
     if (r.status === 429) throw new Error('OpenAI dice que no hay saldo o límite alcanzado en tu cuenta.');
     if (model === 'whisper-1') throw new Error('No pude entender la nota de voz: ' + ((j.error && j.error.message) || r.status)); }
   return ''; }
+RTM.transcribe = transcribe; RTM.oaKey = oaKey; RTM.openKeys = () => { view = 'keys'; location.hash = 'ia'; RTM.render(); };
 A.aiMic = () => { if (!RTM.aiKey()) { view = 'keys'; location.hash = 'ia'; RTM.render(); return RTM.toast('Primero guarda tu clave de IA'); } REC.on ? recFinish(true) : recStart(); };
 A.aiRecSend = () => recFinish(true);
 A.aiRecCancel = () => recFinish(false);
