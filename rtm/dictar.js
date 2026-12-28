@@ -6,7 +6,14 @@ const RTM = window.RTM, $ = s => document.querySelector(s);
 const MIC = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
 const D = { on: false, busy: false, field: null, btn: null, rec: null, stream: null, chunks: [], t0: 0, timer: null };
 const fmt = n => `${Math.floor(n / 60)}:${String(Math.floor(n) % 60).padStart(2, '0')}`;
-const stopStream = () => { try { D.stream && D.stream.getTracks().forEach(t => t.stop()); } catch {} D.stream = null; };
+/* Micrófono reutilizable: el iPhone pide permiso cada vez que una app web abre el micrófono de cero.
+   Lo abrimos una sola vez y lo dejamos "en pausa" entre usos; se suelta cuando la app se va al fondo. */
+const micGet = async () => { const M = window.__mic || (window.__mic = { s:null });
+  if (!M.ev) { M.ev = 1; document.addEventListener('visibilitychange', () => { if (document.hidden && M.s && !M.uso) { try { M.s.getTracks().forEach(t => t.stop()); } catch (e) {} M.s = null; } }); }
+  if (!(M.s && M.s.getAudioTracks().some(t => t.readyState === 'live'))) M.s = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+  M.uso = true; M.s.getAudioTracks().forEach(t => { t.enabled = true; }); return M.s; };
+const micSoltar = () => { const M = window.__mic; if (!M || !M.s) return; M.uso = false; M.s.getAudioTracks().forEach(t => { t.enabled = false; }); if (document.hidden) { try { M.s.getTracks().forEach(t => t.stop()); } catch (e) {} M.s = null; } };
+const stopStream = () => { try { D.stream && micSoltar(); } catch {} D.stream = null; };
 const paint = () => document.querySelectorAll('.dmic').forEach(b => {
   const mine = b === D.btn;
   b.classList.toggle('on', mine && D.on); b.classList.toggle('busy', mine && D.busy);
@@ -23,7 +30,7 @@ async function start(btn, field) {
     RTM.toast('Para el micrófono de alta precisión falta la clave de OpenAI (la de tu app de Finanzas)');
     if (RTM.openKeys && RTM.S && RTM.S.role === 'admin') { if (!$('#modal').hidden) RTM.closeModal(); RTM.openKeys(); }
     return; }
-  try { D.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); }
+  try { D.stream = await micGet(); }
   catch { return RTM.toast('Dale permiso de micrófono a la app (Ajustes del iPhone → Safari → Micrófono)'); }
   if (window.speechSynthesis) speechSynthesis.cancel();
   const mime = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm', 'audio/ogg'].find(t => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t)) || '';

@@ -158,7 +158,7 @@ a{color:#007AFF}
 </head>
 <body>
 <div id="app"></div>
-<script>(function(){var V='202612232007';function chk(){try{fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():V}).then(function(t){t=(t||'').trim();if(t&&t!==V&&sessionStorage.getItem('fin-upd')!==t){sessionStorage.setItem('fin-upd',t);var u=new URL(location.href);u.searchParams.set('v',t);location.replace(u.toString())}}).catch(function(){})}catch(e){}}chk();document.addEventListener('visibilitychange',function(){if(!document.hidden)chk()})})();</script>
+<script>(function(){var V='202612232008';function chk(){try{fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():V}).then(function(t){t=(t||'').trim();if(t&&t!==V&&sessionStorage.getItem('fin-upd')!==t){sessionStorage.setItem('fin-upd',t);var u=new URL(location.href);u.searchParams.set('v',t);location.replace(u.toString())}}).catch(function(){})}catch(e){}}chk();document.addEventListener('visibilitychange',function(){if(!document.hidden)chk()})})();</script>
 <script>
 'use strict';
 /* ===== Configuración ===== */
@@ -987,6 +987,13 @@ async function transcribirAudio(blob, previo){
   }
   return '';
 }
+/* Micrófono reutilizable: el iPhone pide permiso cada vez que una app web abre el micrófono de cero.
+   Lo abrimos una sola vez y lo dejamos "en pausa" entre usos; se suelta cuando la app se va al fondo. */
+const micGet = async () => { const M = window.__mic || (window.__mic = { s:null });
+  if (!M.ev) { M.ev = 1; document.addEventListener('visibilitychange', () => { if (document.hidden && M.s && !M.uso) { try { M.s.getTracks().forEach(t => t.stop()); } catch (e) {} M.s = null; } }); }
+  if (!(M.s && M.s.getAudioTracks().some(t => t.readyState === 'live'))) M.s = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+  M.uso = true; M.s.getAudioTracks().forEach(t => { t.enabled = true; }); return M.s; };
+const micSoltar = () => { const M = window.__mic; if (!M || !M.s) return; M.uso = false; M.s.getAudioTracks().forEach(t => { t.enabled = false; }); if (document.hidden) { try { M.s.getTracks().forEach(t => t.stop()); } catch (e) {} M.s = null; } };
 function escucharWhisper(o){
   callarVoz(); desbloquearVoz();
   const O = { modo:'whisper', hecho:false, activo:true };
@@ -994,7 +1001,7 @@ function escucharWhisper(o){
   // que el vocabulario tenga tus propiedades y deudas aunque no hayas abierto esas pantallas
   if (!DEMO) { if (!S.props) propiedadesLeer().then(L=>{ S.props = S.props || L; }).catch(()=>{}); if (!S.deudas) deudasLeer().then(L=>{ S.deudas = S.deudas || L; }).catch(()=>{}); }
   (async () => {
-    let stream; try { stream = await navigator.mediaDevices.getUserMedia({ audio:{ echoCancellation:true, noiseSuppression:true, autoGainControl:true, channelCount:1 } }); }
+    let stream; try { stream = await micGet(); }
     catch(e) { S.oido = null; o.onSinTexto && o.onSinTexto('no-mic'); toast('Dale permiso al micrófono para esta app.', true); o.onFin && o.onFin(''); return; }
     const tipo = ['audio/mp4','audio/webm;codecs=opus','audio/webm'].find(t=>{ try { return MediaRecorder.isTypeSupported(t); } catch(e) { return false; } }) || '';
     // Grabación en pedazos: cada 2–3 min (en una pausa) se corta y se transcribe mientras sigues hablando.
@@ -1019,7 +1026,7 @@ function escucharWhisper(o){
       // cortar pedazo: después de 2:30 en una pausa de tu voz, o a los 3:30 sí o sí
       const dur = Date.now()-segIni, C = S.corteVoz || 150000; if (mr && mr.state === 'recording' && (dur > C + 60000 || (dur > C && Date.now()-ultimoSonido > 400))) { try { mr.stop(); } catch(e) {} }
       raf = setTimeout(vigilar, 100); };
-    const terminado = async () => { try { stream.getTracks().forEach(t=>t.stop()); ac && ac.close(); } catch(e) {}
+    const terminado = async () => { try { micSoltar(); ac && ac.close(); } catch(e) {}
       const durMs = Date.now() - ini;
       if (O.cancelado || (o.manual ? durMs < 800 : !hablo)) { S.oido = null; o.onFin && o.onFin(''); return; }
       if (nPend) o.onUpdate && o.onUpdate('✍️ Escribiendo lo que dijiste…');

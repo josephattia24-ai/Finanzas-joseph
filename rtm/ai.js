@@ -354,12 +354,19 @@ const oaKey = () => lsGet('oaikey') || synced('oaikey');
 const fmtSecs = n => `${Math.floor((n || 0) / 60)}:${String(Math.round(n || 0) % 60).padStart(2, '0')}`;
 const VOZ = RTM.voz = { ok: !!(navigator.mediaDevices && window.MediaRecorder), on: false, draft: '', speak: lsGet('aispeak') !== false, byVoice: false };
 const REC = { on: false, busy: false, t0: 0, rec: null, chunks: [], stream: null, timer: null, secs: () => REC.on ? (Date.now() - REC.t0) / 1000 : 0 };
-const stopStream = () => { try { REC.stream && REC.stream.getTracks().forEach(t => t.stop()); } catch {} REC.stream = null; };
+/* Micrófono reutilizable: el iPhone pide permiso cada vez que una app web abre el micrófono de cero.
+   Lo abrimos una sola vez y lo dejamos "en pausa" entre usos; se suelta cuando la app se va al fondo. */
+const micGet = async () => { const M = window.__mic || (window.__mic = { s:null });
+  if (!M.ev) { M.ev = 1; document.addEventListener('visibilitychange', () => { if (document.hidden && M.s && !M.uso) { try { M.s.getTracks().forEach(t => t.stop()); } catch (e) {} M.s = null; } }); }
+  if (!(M.s && M.s.getAudioTracks().some(t => t.readyState === 'live'))) M.s = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+  M.uso = true; M.s.getAudioTracks().forEach(t => { t.enabled = true; }); return M.s; };
+const micSoltar = () => { const M = window.__mic; if (!M || !M.s) return; M.uso = false; M.s.getAudioTracks().forEach(t => { t.enabled = false; }); if (document.hidden) { try { M.s.getTracks().forEach(t => t.stop()); } catch (e) {} M.s = null; } };
+const stopStream = () => { try { REC.stream && micSoltar(); } catch {} REC.stream = null; };
 const recStart = async () => { if (REC.on || REC.busy) return;
   if (!VOZ.ok) return RTM.toast('Este teléfono no permite grabar desde la app');
   if (!oaKey()) { view = 'keys'; location.hash = 'ia'; RTM.render(); return RTM.toast('Falta la clave del oído (OpenAI) para entender notas de voz'); }
   if (window.speechSynthesis) speechSynthesis.cancel();
-  try { REC.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); }
+  try { REC.stream = await micGet(); }
   catch (e) { return RTM.toast('Dale permiso de micrófono a la app (Ajustes del iPhone → Safari / la app → Micrófono)'); }
   const mime = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm', 'audio/ogg'].find(t => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t)) || '';
   REC.chunks = []; REC.rec = new MediaRecorder(REC.stream, mime ? { mimeType: mime } : undefined);
