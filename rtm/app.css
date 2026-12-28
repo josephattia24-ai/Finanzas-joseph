@@ -429,3 +429,4 @@ input[data-act=taskDone]:checked::after{content:"";width:6px;height:11px;border:
 @keyframes dmp{70%{box-shadow:0 0 0 9px transparent}100%{box-shadow:0 0 0 0 transparent}}
 @keyframes dms{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){.dmic.on,.dspin{animation:none}}
+.dmic.retry{background:var(--gold,#9A7B45);color:#fff;font-size:18px}

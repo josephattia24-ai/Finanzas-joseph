@@ -5,7 +5,11 @@ const S = RTM.S, V = RTM.V, A = RTM.A, esc = RTM.esc, $ = s => document.querySel
 const AI_MODEL = 'claude-opus-5-5';
 const lsGet = k => { try { const v = localStorage.getItem(k); return v == null ? null : JSON.parse(v); } catch { return null; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
-RTM.aiKey = () => lsGet('aikey');
+const keyDoc = () => (S.me && RTM.get && RTM.get('aimem', 'keys-' + S.me)) || null;
+const synced = k => { const d = keyDoc(); return d && d.owner === S.me && d[k] ? d[k] : null; };
+RTM.aiKey = () => lsGet('aikey') || synced('aikey');
+const syncKey = (k, v) => { lsSet(k, v); if (!S.me || !S.db) return; const d = keyDoc() || {};
+  Promise.resolve().then(() => S.db.doc('aimem/keys-' + S.me).set({ owner: S.me, kind: 'claves', aikey: d.aikey || null, oaikey: d.oaikey || null, [k]: v, at: RTM.nowISO(), space: 'real' })).catch(() => {}); };
 const M = c => c == null ? null : Math.round(c) / 100;
 const mx = m => m ? [...m.values()].reduce((a, b) => a + b, 0) : 0;
 const money = (c, cur = 'MXN') => c == null ? null : (c < 0 ? '-' : '') + '$' + (Math.abs(c) / 100).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + (cur && cur !== 'MXN' ? ' ' + cur : '');
@@ -161,7 +165,7 @@ RTM.aiDirector = () => { const D = D_(), k = RTM.kpis(), t = D.today, al = [];
   return { fecha: t, alertas: al.sort((a, b) => a.prioridad - b.prioridad) }; };
 
 /* ======================= MEMORIA Y CONTEXTO ======================= */
-const mems = () => RTM.all ? RTM.all('aimem').filter(m => m.owner === S.me).sort((a, b) => (a.at || '') < (b.at || '') ? -1 : 1) : [];
+const mems = () => RTM.all ? RTM.all('aimem').filter(m => m.owner === S.me && m.kind !== 'claves').sort((a, b) => (a.at || '') < (b.at || '') ? -1 : 1) : [];
 let lastRoute = null;
 window.addEventListener('hashchange', () => { const r = RTM.route(); if (r.base !== 'ia') lastRoute = { base: r.base, id: r.id, at: Date.now() }; });
 const screenCtx = () => { const r = lastRoute; if (!r || Date.now() - r.at > 30 * 60 * 1000) return 'El usuario abrió el asistente directamente.';
@@ -268,12 +272,17 @@ A.aiAddMem = () => { const t = ($('#aimemin') || {}).value || ''; if (!t.trim())
 A.aiDirector = () => send('Modo Director General: con las herramientas (empieza con resumen_director y profundiza en lo importante), dime cómo vamos realmente, qué es lo que más debería preocuparme, qué clientes necesitan mi atención y cuáles son las 3 decisiones más importantes de esta semana. Sé concreto, con cifras y nombres.');
 const saveAnyKey = raw => { const v = String(raw || '').trim().replace(/\s+/g, '');
   if (!v) return RTM.toast('Pega la clave primero');
-  if (/^sk-ant-/.test(v)) { if (RTM.aiKey() === v) return RTM.toast('Esa es la clave del cerebro (Claude) y ya estaba guardada ✓. Para notas de voz falta otra distinta, de OpenAI.'); lsSet('aikey', v); RTM.toast('✓ Clave del cerebro (Claude) guardada'); }
-  else if (/^sk-/.test(v)) { lsSet('oaikey', v); RTM.toast('✓ Clave de notas de voz (OpenAI) guardada'); }
+  if (/^sk-ant-/.test(v)) { if (RTM.aiKey() === v) return RTM.toast('Esa es la clave del cerebro (Claude) y ya estaba guardada ✓. Para notas de voz falta otra distinta, de OpenAI.'); syncKey('aikey', v); RTM.toast('✓ Clave del cerebro (Claude) guardada en tu cuenta'); }
+  else if (/^sk-/.test(v)) { RTM.toast('Revisando la clave con OpenAI…');
+    fetch('https://api.openai.com/v1/models', { headers: { Authorization: 'Bearer ' + v } }).then(r => {
+      if (r.status === 401) return RTM.toast('OpenAI dice que esa clave no es válida. Cópiala otra vez completa.');
+      syncKey('oaikey', v); RTM.toast('✓ Micrófono de alta precisión activado en tu cuenta'); RTM.render(); })
+      .catch(() => { syncKey('oaikey', v); RTM.toast('✓ Clave guardada (no pude revisarla sin internet)'); RTM.render(); });
+    return; }
   else return RTM.toast('Esa no parece una clave. La de Claude empieza con sk-ant- y la de OpenAI con sk-');
   view = RTM.aiKey() ? 'chat' : 'keys'; RTM.render(); };
 A.aiKeySave = () => saveAnyKey(($('#aikin') || {}).value);
-A.aiKeyDel = () => { try { localStorage.removeItem('aikey'); } catch {} RTM.toast('Clave borrada de este dispositivo'); RTM.render(); };
+A.aiKeyDel = () => { try { localStorage.removeItem('aikey'); } catch {} if (keyDoc()) syncKey('aikey', null); RTM.toast('Clave borrada'); RTM.render(); };
 
 /* Markdown sencillo → HTML seguro */
 const inline = s => esc(s).replace(/\[([^\]]+)\]\((#[\w\-]+)\)/g, '<a href="$2">$1</a>').replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`([^`]+)`/g, '<code>$1</code>');
@@ -308,7 +317,7 @@ const convList = () => { const cs = convs().filter(c => !hq || norm(c.title + ' 
 const keysCard = () => { const k = RTM.aiKey(), o = oaKey();
   const row = (n, title, sub, ok, id, act, ph) => `<div class="aikey"><div class="row" style="align-items:flex-start"><span class="aikn">${n}</span><span style="flex:1"><b>${title}</b> ${ok ? '<span class="pill g">✓ Guardada</span>' : '<span class="pill r">Falta</span>'}<div class="sm mut">${sub}</div></span></div>
     <div class="row" style="margin-top:8px"><input class="inp" id="${id}" type="password" autocomplete="off" placeholder="${ok ? 'Ya está guardada · pega otra solo si quieres cambiarla' : ph}" style="flex:1"> ${RTM.btn('Guardar', act, {}, 'pri')}</div></div>`;
-  return `<div class="card aikeys"><h3>Claves del asistente</h3><div class="sm mut" style="margin:4px 0 12px">Son <b>dos claves distintas, de dos compañías distintas</b>. Se guardan solo en este teléfono. No importa en qué casilla pegues cada una: la app reconoce cuál es.</div>
+  return `<div class="card aikeys"><h3>Claves del asistente</h3><div class="sm mut" style="margin:4px 0 12px">Son <b>dos claves distintas, de dos compañías distintas</b>. Se guardan en tu cuenta, solo tú las ves, y funcionan en todos tus dispositivos. No importa en qué casilla pegues cada una: la app reconoce cuál es.</div>
     ${row(1, 'Cerebro · Claude (Anthropic)', 'Empieza con <b>sk-ant-</b>. Es la que piensa y contesta.', k, 'aikin', 'aiKeySave', 'sk-ant-…')}
     ${row(2, 'Oído para notas de voz · OpenAI (ChatGPT)', 'Empieza con <b>sk-</b> (sin "ant"). Es la misma que pusiste en tu app de Finanzas para el micrófono. Si no la tienes: platform.openai.com → API keys → Create new secret key.', o, 'oakin', 'aiOaSave', 'sk-…')}
     ${k && !o ? '<div class="sm" style="margin-top:10px">Mientras no pongas la de OpenAI, puedes escribirle al asistente normalmente; solo las notas de voz necesitan la segunda clave.</div>' : ''}
@@ -329,6 +338,7 @@ V.ia = () => {
   else main = `<div id="aichat" class="aichat">${conv.view.length ? conv.view.map(bubble).join('') : `<div class="aihello"><div class="aihi">Hola, ${esc((S.myName || 'Joseph').split(' ')[0])}. ¿En qué te ayudo?</div><div class="sm mut">Escríbeme o mándame una nota de voz, como en WhatsApp.</div><div class="chips aisug">${SUG.map(q => `<button type="button" data-act="aiAsk" data-q="${esc(q)}">${esc(q)}</button>`).join('')}</div></div>`}</div>
     <div class="aibar">${REC.on ? `<form id="aiform" class="aiform aireconly" autocomplete="off"><button class="btn aicirc" type="button" data-act="aiRecCancel" aria-label="Cancelar">✕</button><div class="airecwave"><span></span><span></span><span></span><span></span><span></span><b id="airec" class="num">${fmtSecs(REC.secs())}</b><span class="sm mut">Grabando…</span></div><button class="btn pri aicirc aisend" type="button" data-act="aiRecSend" aria-label="Enviar nota de voz">➤</button></form>`
       : REC.busy ? `<div class="aiform"><div class="airecwave"><span class="sm mut">Escuchando tu nota de voz…</span></div></div>`
+      : VOZ.retry ? `<div class="aiform"><button class="btn aicirc" type="button" data-act="aiRecDrop" aria-label="Descartar nota">✕</button><div class="airecwave"><span class="sm">Tu nota de voz (${fmtSecs(VOZ.retry.secs)}) está guardada. No se pudo mandar.</span></div><button class="btn pri aicirc" type="button" data-act="aiRecRetry" aria-label="Reintentar">↻</button></div>`
       : `<form id="aiform" class="aiform" autocomplete="off"><textarea id="aiq" class="inp" rows="1" placeholder="Mensaje" ${key ? '' : 'disabled'}>${esc(VOZ.draft)}</textarea>${busy ? `<button class="btn aicirc" type="button" data-act="aiStop" aria-label="Detener">■</button>` : `<button class="btn pri aicirc aisend" type="submit" aria-label="Enviar" data-hastext="1" ${VOZ.draft ? '' : 'hidden'}>➤</button><button class="btn pri aicirc aimicb" type="button" data-act="aiMic" aria-label="Grabar nota de voz" ${VOZ.draft ? 'hidden' : ''}>${MIC}</button>`}</form>`}
       <label class="sm aispk"><input type="checkbox" id="aispk" ${VOZ.speak ? 'checked' : ''}> Leerme las respuestas en voz alta</label></div>`;
   return `<div class="aiwrap${view === 'hist' ? ' showcv' : ''}"><aside class="aiside">${convList()}</aside><section class="aimain">${head()}${main}</section></div>`;
@@ -340,7 +350,7 @@ document.addEventListener('input', e => { if (e.target.id === 'aihq') { hq = e.t
 
 /* ---------- Notas de voz: se graba el audio y un transcriptor profesional (OpenAI) lo pasa a texto ---------- */
 const MIC = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
-const oaKey = () => lsGet('oaikey');
+const oaKey = () => lsGet('oaikey') || synced('oaikey');
 const fmtSecs = n => `${Math.floor((n || 0) / 60)}:${String(Math.round(n || 0) % 60).padStart(2, '0')}`;
 const VOZ = RTM.voz = { ok: !!(navigator.mediaDevices && window.MediaRecorder), on: false, draft: '', speak: lsGet('aispeak') !== false, byVoice: false };
 const REC = { on: false, busy: false, t0: 0, rec: null, chunks: [], stream: null, timer: null, secs: () => REC.on ? (Date.now() - REC.t0) / 1000 : 0 };
@@ -354,6 +364,7 @@ const recStart = async () => { if (REC.on || REC.busy) return;
   const mime = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm', 'audio/ogg'].find(t => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t)) || '';
   REC.chunks = []; REC.rec = new MediaRecorder(REC.stream, mime ? { mimeType: mime } : undefined);
   REC.rec.ondataavailable = e => { if (e.data && e.data.size) REC.chunks.push(e.data); };
+  REC.rec.onerror = () => recFinish(true); try { REC.stream.getAudioTracks()[0].onended = () => REC.on && recFinish(true); } catch {}
   REC.rec.start(250); REC.on = true; REC.t0 = Date.now();
   clearInterval(REC.timer); REC.timer = setInterval(() => { const el = $('#airec'); if (el) el.textContent = fmtSecs(REC.secs()); if (REC.secs() > 600) recFinish(true); }, 250);
   if (RTM.route().base !== 'ia') location.hash = 'ia'; else RTM.render(); };
@@ -363,24 +374,40 @@ const recFinish = sendIt => new Promise(res => { if (!REC.on) return res(); cons
     REC.busy = true; RTM.render();
     try { const text = await transcribe(blob); REC.busy = false; if (!text) { RTM.toast('No se escuchó nada en la nota'); RTM.render(); return res(); }
       VOZ.byVoice = true; send(text, { secs, url: URL.createObjectURL(blob) }); }
-    catch (e) { REC.busy = false; RTM.render(); RTM.toast(e.message); }
+    catch (e) { REC.busy = false; VOZ.retry = { blob, secs }; RTM.render(); RTM.toast(e.message); }
     res(); };
   try { r.stop(); } catch { stopStream(); RTM.render(); res(); } });
 const vocab = () => { const D = D_(); const names = [...new Set([...D.clients.filter(real).map(c => c.name), ...D.projects.filter(real).map(p => p.name)])].join(', ');
   return ('Joseph habla de Road to Monopoly, su negocio inmobiliario en México: departamentos, deptos, enganche, mensualidades, apartado, comisiones, vendedores, escrituración, entrega, muebles, diseñadoras, Château Reforma etapa 1 y etapa 2, Wish, University Towers, Torre Alhena. Nombres: ' + names).slice(0, 900); };
-async function transcribe(blob) { const key = oaKey(); const ext = /mp4|m4a|aac/.test(blob.type) ? 'm4a' : /ogg/.test(blob.type) ? 'ogg' : 'webm';
-  for (const model of ['gpt-4o-transcribe', 'whisper-1']) {
-    const fd = new FormData(); fd.append('file', blob, 'nota.' + ext); fd.append('model', model); fd.append('language', 'es'); fd.append('prompt', vocab());
-    let r; try { r = await fetch('https://api.openai.com/v1/audio/transcriptions', { method: 'POST', headers: { Authorization: 'Bearer ' + key }, body: fd }); } catch { throw new Error('Sin internet: no pude mandar la nota de voz'); }
-    const j = await r.json().catch(() => ({}));
-    if (r.ok) return String(j.text || '').trim();
-    if (r.status === 401) throw new Error('La clave del oído (OpenAI) no es válida. Revísala en ⚙︎.');
-    if (r.status === 429) throw new Error('OpenAI dice que no hay saldo o límite alcanzado en tu cuenta.');
-    if (model === 'whisper-1') throw new Error('No pude entender la nota de voz: ' + ((j.error && j.error.message) || r.status)); }
-  return ''; }
+const nrm = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9ñ ]/g, ' ').replace(/\s+/g, ' ').trim();
+const isEcho = (text, prompt) => { const t = nrm(text); if (!t) return true; if (/^(gracias( por ver)?|subtitulos.*|\.+)$/.test(t)) return true;
+  const p = nrm(prompt); return t.length > 25 && p.includes(t.slice(0, 40)); };
+async function postAudio(blob, model, key, ext, prompt) {
+  const fd = new FormData(); fd.append('file', blob, 'nota.' + ext); fd.append('model', model); fd.append('language', 'es'); fd.append('prompt', prompt);
+  if (model !== 'whisper-1') fd.append('temperature', '0');
+  const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 120000);
+  try { const r = await fetch('https://api.openai.com/v1/audio/transcriptions', { method: 'POST', headers: { Authorization: 'Bearer ' + key }, body: fd, signal: ctl.signal });
+    const j = await r.json().catch(() => ({})); return { ok: r.ok, status: r.status, text: String(j.text || '').trim(), err: (j.error && (j.error.code || j.error.message)) || '' }; }
+  catch (e) { return { ok: false, status: 0, err: e.name === 'AbortError' ? 'timeout' : 'net' }; }
+  finally { clearTimeout(to); } }
+async function transcribe(blob) { const key = oaKey(); if (!key) throw new Error('Falta la clave de OpenAI del micrófono (⚙︎ en el asistente).');
+  const ext = /mp4|m4a|aac/.test(blob.type) ? 'm4a' : /ogg/.test(blob.type) ? 'ogg' : 'webm', prompt = vocab();
+  let last = null;
+  for (const model of ['gpt-4o-transcribe', 'gpt-4o-transcribe', 'whisper-1']) {
+    if (last && (last.status === 0 || last.status >= 500 || last.status === 429)) await new Promise(r => setTimeout(r, 1500));
+    const r = await postAudio(blob, model, key, ext, prompt); last = r;
+    if (r.ok) return isEcho(r.text, prompt) ? '' : r.text;
+    if (r.status === 401) throw new Error('La clave de OpenAI ya no es válida. Pega una nueva en ⚙︎ del asistente.');
+    if (r.status === 429 && /quota|billing/i.test(r.err)) throw new Error('Tu cuenta de OpenAI se quedó sin saldo. Recárgala en platform.openai.com → Billing.');
+    if (r.status === 413) throw new Error('El audio es demasiado largo. Divide lo que quieres decir en dos notas.'); }
+  throw new Error(last && last.status === 0 ? 'Sin internet o señal muy débil: tu audio quedó guardado, toca ↻ para reintentar.' : 'OpenAI no respondió bien: tu audio quedó guardado, toca ↻ para reintentar.'); }
 RTM.transcribe = transcribe; RTM.oaKey = oaKey; RTM.openKeys = () => { view = 'keys'; location.hash = 'ia'; RTM.render(); };
 A.aiMic = () => { if (!RTM.aiKey()) { view = 'keys'; location.hash = 'ia'; RTM.render(); return RTM.toast('Primero guarda tu clave de IA'); } REC.on ? recFinish(true) : recStart(); };
 A.aiRecSend = () => recFinish(true);
+A.aiRecRetry = async () => { const f = VOZ.retry; if (!f || REC.busy) return; REC.busy = true; RTM.render();
+  try { const text = await transcribe(f.blob); REC.busy = false; VOZ.retry = null; if (!text) { RTM.toast('No se escuchó nada en la nota'); return RTM.render(); } VOZ.byVoice = true; send(text, { secs: f.secs, url: URL.createObjectURL(f.blob) }); }
+  catch (e) { REC.busy = false; RTM.render(); RTM.toast(e.message); } };
+A.aiRecDrop = () => { VOZ.retry = null; RTM.render(); };
 A.aiRecCancel = () => recFinish(false);
 A.aiOaSave = () => saveAnyKey(($('#oakin') || {}).value);
 const setDraft = t => { VOZ.draft = t; const ta = $('#aiq'); if (ta) ta.value = t; };

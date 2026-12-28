@@ -11,7 +11,8 @@ const paint = () => document.querySelectorAll('.dmic').forEach(b => {
   const mine = b === D.btn;
   b.classList.toggle('on', mine && D.on); b.classList.toggle('busy', mine && D.busy);
   b.disabled = (D.on || D.busy) && !mine;
-  b.innerHTML = mine && D.busy ? '<span class="dspin"></span>' : mine && D.on ? `<span class="dt">${fmt((Date.now() - D.t0) / 1000)}</span><b>✓</b>` : MIC;
+  b.classList.toggle('retry', !!b._retry && !mine);
+  b.innerHTML = mine && D.busy ? '<span class="dspin"></span>' : !mine && b._retry ? '↻' : mine && D.on ? `<span class="dt">${fmt((Date.now() - D.t0) / 1000)}</span><b>✓</b>` : MIC;
   b.setAttribute('aria-label', mine && D.on ? 'Terminar de dictar' : 'Dictar con el micrófono de alta precisión');
   const x = b.parentElement && b.parentElement.querySelector('.dmicx'); if (x) x.hidden = !(mine && D.on); });
 
@@ -28,6 +29,7 @@ async function start(btn, field) {
   const mime = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm', 'audio/ogg'].find(t => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t)) || '';
   D.chunks = []; D.rec = new MediaRecorder(D.stream, mime ? { mimeType: mime } : undefined);
   D.rec.ondataavailable = e => { if (e.data && e.data.size) D.chunks.push(e.data); };
+  D.rec.onerror = () => finish(true); try { D.stream.getAudioTracks()[0].onended = () => D.on && finish(true); } catch {}
   D.rec.start(250); D.on = true; D.t0 = Date.now(); D.btn = btn; D.field = field;
   clearInterval(D.timer); D.timer = setInterval(() => { if (!D.btn || !D.btn.isConnected) return finish(true); paint(); if ((Date.now() - D.t0) > 600000) finish(true); }, 250);
   paint(); }
@@ -37,11 +39,14 @@ function finish(keep) {
   r.onstop = async () => { stopStream(); const blob = new Blob(D.chunks, { type: r.mimeType || 'audio/mp4' }); D.chunks = [];
     if (!keep || secs < 0.8 || !blob.size) { if (keep) RTM.toast('Muy cortito, no alcancé a escuchar'); D.btn = null; return paint(); }
     D.busy = true; paint();
-    try { const text = await RTM.transcribe(blob); if (text) insert(D.field, text); else RTM.toast('No se escuchó nada'); }
-    catch (e) { RTM.toast(e.message); }
-    D.busy = false; D.btn = null; paint(); };
+    await run(D.btn, D.field, blob); };
   try { r.stop(); } catch { stopStream(); D.btn = null; paint(); } }
 
+async function run(btn, field, blob) {
+  D.busy = true; D.btn = btn; paint();
+  try { const text = await RTM.transcribe(blob); btn._retry = null; if (text) insert(field, text); else RTM.toast('No se escuchó nada'); }
+  catch (e) { btn._retry = blob; RTM.toast(e.message); }
+  D.busy = false; D.btn = null; paint(); }
 function insert(f, text) {
   if (!f || !f.isConnected) return RTM.toast('Dictado: ' + text);
   const v = f.value || '', a = f.selectionStart ?? v.length, b = f.selectionEnd ?? v.length;
@@ -60,7 +65,7 @@ function attach() {
     host.classList.add('dmhost'); if (f.id === 'q') host.classList.add('dmq');
     const b = document.createElement('button'); b.type = 'button'; b.className = 'dmic'; b.innerHTML = MIC; b.setAttribute('aria-label', 'Dictar con el micrófono de alta precisión');
     const x = document.createElement('button'); x.type = 'button'; x.className = 'dmicx'; x.hidden = true; x.textContent = '✕'; x.setAttribute('aria-label', 'Cancelar dictado');
-    b.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); D.on && D.btn === b ? finish(true) : start(b, f); });
+    b.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); if (D.on && D.btn === b) return finish(true); if (b._retry && !D.on && !D.busy) return run(b, f, b._retry); start(b, f); });
     x.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); finish(false); });
     f.after(b, x); }); }
 new MutationObserver(() => { clearTimeout(attach._t); attach._t = setTimeout(attach, 30); }).observe(document.documentElement, { childList: true, subtree: true });
