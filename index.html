@@ -188,7 +188,7 @@ a{color:#007AFF}
 </head>
 <body>
 <div id="app"></div>
-<script>(function(){var V='202612232012';function chk(){try{fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():V}).then(function(t){t=(t||'').trim();if(t&&t!==V&&sessionStorage.getItem('fin-upd')!==t){sessionStorage.setItem('fin-upd',t);var u=new URL(location.href);u.searchParams.set('v',t);location.replace(u.toString())}}).catch(function(){})}catch(e){}}chk();document.addEventListener('visibilitychange',function(){if(!document.hidden)chk()})})();</script>
+<script>(function(){var V='202612232013';function chk(){try{fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():V}).then(function(t){t=(t||'').trim();if(t&&t!==V&&sessionStorage.getItem('fin-upd')!==t){sessionStorage.setItem('fin-upd',t);var u=new URL(location.href);u.searchParams.set('v',t);location.replace(u.toString())}}).catch(function(){})}catch(e){}}chk();document.addEventListener('visibilitychange',function(){if(!document.hidden)chk()})})();</script>
 <script>
 'use strict';
 /* ===== Configuración ===== */
@@ -791,7 +791,13 @@ function pegarPlan(){
       for (const x of R.pagos) P.pagos.push({ id:pid(), motivo:x.nombre, monto:x.monto, modo:'una', fecha:x.fecha || fISO(new Date()) });
       for (const x of R.ingresos) P.ingresos.push({ id:pid(), lugar:x.nombre, monto:x.monto, modo:'una', fecha:x.fecha || fISO(new Date()) });
       planGuardar(); close(); toast(`✓ Agregué ${R.pagos.length} pago${R.pagos.length!==1?'s':''} y ${R.ingresos.length} ingreso${R.ingresos.length!==1?'s':''}`); vPlan(); return; }
-    R = leerPegado($('#ptx', sh).value);
+    const raw = $('#ptx', sh).value.trim();
+    if (raw.startsWith('{')) { try { const J = JSON.parse(raw); if (J.tipo === 'plan-pagos') { const P = S.plan, ip = [], ii = [];
+      for (const [n,m,f] of J.pagos||[]) { const id = pid(); ip.push(id); P.pagos.push({ id, motivo:n, monto:+m, modo:'una', fecha:f }); }
+      for (const [n,m,f] of J.ingresos||[]) { const id = pid(); ii.push(id); P.ingresos.push({ id, lugar:n, monto:+m, modo:'una', fecha:f }); }
+      for (const [a,b,m] of J.cuerdas||[]) if (ip[a] && ii[b] && m > 0) P.links.push({ p: ip[a]+'@0', i: ii[b]+'@0', m:+m });
+      planGuardar(); close(); toast(`✓ Agregué ${ip.length} pagos, ${ii.length} ingresos y ${(J.cuerdas||[]).length} conexiones`); vPlan(); return; } } catch(e) {} }
+    R = leerPegado(raw);
     if (!R.pagos.length && !R.ingresos.length) { R = null; $('#pres', sh).innerHTML = '<div class="warn">No encontré renglones con motivo y monto. Copia las celdas directo de tu Excel.</div>'; return; }
     const li = (L, c) => L.map(x => `<div class="row" style="padding:9px 14px;border-top:.5px solid #E5E5EA"><span style="min-width:0"><b style="font-size:14px">${esc(x.nombre)}</b><br><span class="small ${x.fecha?'mut':''}" style="${x.fecha?'':'color:#A15C00'}">${x.fecha ? fCorta(x.fecha) : 'Sin fecha: le pongo hoy, cámbiala después'}</span></span><b class="num" style="${c}">${fmt(x.monto)}</b></div>`).join('');
     $('#pres', sh).innerHTML = `${R.pagos.length ? `<div class="small mut" style="font-weight:600;text-transform:uppercase;margin:4px 4px 6px">Pagos · ${R.pagos.length} · ${fmtM(R.pagos.reduce((t,x)=>t+x.monto,0))}</div><div class="card" style="padding:0;overflow:hidden">${li(R.pagos,'')}</div>` : ''}
