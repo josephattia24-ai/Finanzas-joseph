@@ -165,11 +165,30 @@ a{color:#007AFF}
  .it .t{max-width:420px}
 }
 @media (min-width:1200px){ #app{max-width:1240px} nav.tab{max-width:600px} }
+
+.side-only{display:none !important}
+@media (min-width:1000px){
+ /* iPad horizontal: menú lateral fijo como en Notas o Mail */
+ #app{max-width:none;margin:0 0 0 264px;padding-bottom:40px}
+ #app > header.top, #app > .pad{max-width:1180px;margin-left:auto;margin-right:auto}
+ .side-only{display:flex !important}
+ nav.tab{left:0 !important;top:0;bottom:0 !important;transform:none;width:264px;max-width:none;height:auto;border-radius:0;border:0;border-right:.5px solid #D1D1D6;box-shadow:none;
+   flex-direction:column;justify-content:flex-start;align-items:stretch;gap:2px;padding:calc(20px + env(safe-area-inset-top)) 14px 20px;background:rgba(242,242,247,.92);overflow-y:auto}
+ nav.tab button{flex-direction:row;justify-content:flex-start;gap:12px;font-size:16px;font-weight:500;color:#000;padding:0 12px;height:44px;min-height:44px;border-radius:10px;width:100%}
+ nav.tab button svg{color:#007AFF;flex:none}
+ nav.tab button.on{background:#007AFF;color:#fff;font-weight:600}
+ nav.tab button.on svg{color:#fff}
+ nav.tab .fab{order:-1;width:100%;height:46px;margin:0 0 14px;border-radius:12px;justify-content:center;font-size:16px;font-weight:600;color:#fff;box-shadow:0 6px 16px rgba(0,122,255,.28)}
+ nav.tab .fab svg{color:#fff;width:20px;height:20px}
+ nav.tab .side-tit{order:-2;font-size:28px;font-weight:800;letter-spacing:-.02em;padding:6px 8px 14px}
+ nav.tab .side-sep{font-size:13px;font-weight:600;color:#6C6C70;text-transform:uppercase;letter-spacing:.02em;padding:18px 12px 6px}
+ .sheet{left:264px}
+}
 </style>
 </head>
 <body>
 <div id="app"></div>
-<script>(function(){var V='202612232011';function chk(){try{fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():V}).then(function(t){t=(t||'').trim();if(t&&t!==V&&sessionStorage.getItem('fin-upd')!==t){sessionStorage.setItem('fin-upd',t);var u=new URL(location.href);u.searchParams.set('v',t);location.replace(u.toString())}}).catch(function(){})}catch(e){}}chk();document.addEventListener('visibilitychange',function(){if(!document.hidden)chk()})})();</script>
+<script>(function(){var V='202612232012';function chk(){try{fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():V}).then(function(t){t=(t||'').trim();if(t&&t!==V&&sessionStorage.getItem('fin-upd')!==t){sessionStorage.setItem('fin-upd',t);var u=new URL(location.href);u.searchParams.set('v',t);location.replace(u.toString())}}).catch(function(){})}catch(e){}}chk();document.addEventListener('visibilitychange',function(){if(!document.hidden)chk()})})();</script>
 <script>
 'use strict';
 /* ===== Configuración ===== */
@@ -418,6 +437,9 @@ async function guardar(mv, forzar){
 
 /* ===== Vistas ===== */
 const ICON = {
+  casa:'<path d="M3 21h18M5 21V8l7-4 7 4v13M9 21v-5h6v5M9 10h.01M15 10h.01M9 13h.01M15 13h.01"/>',
+  tarjeta:'<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20M6 15h4"/>',
+  calendario:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M8 14h2M14 14h2M8 17h2"/>',
   home:'<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
   chart:'<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
   list:'<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
@@ -428,7 +450,9 @@ const ic = (n,s=22,w=1.8) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24
 
 function shell(inner){
   const tabs = [['home','Inicio','home'],['analisis','Análisis','chart'],['importar','Importar','upload'],null,['movs','Movs','list'],['chat','Chat IA','chat']];
-  $('#app').innerHTML = inner + `<nav class="tab">${tabs.map(t=> t ? `<button data-go="${t[0]}" class="${S.view===t[0]?'on':''}">${ic(t[2])}${t[1]}</button>` : `<button class="fab" data-add aria-label="Registrar movimiento">${ic('plus',28,2.4)}</button>`).join('')}</nav>`;
+  const mas = [['patrimonio','Patrimonio','casa'],['deudas','Deudas y sobres','tarjeta'],['plan','Plan de pagos','calendario'],['ajustes','Ajustes','gear']];
+  const on = v => S.view===v || (v==='deudas' && S.view==='llenar' && false);
+  $('#app').innerHTML = inner + `<nav class="tab"><div class="side-tit side-only">Finanzas</div>${tabs.map(t=> t ? `<button data-go="${t[0]}" class="${on(t[0])?'on':''}">${ic(t[2])}<span>${t[1]}</span></button>` : `<button class="fab" data-add aria-label="Registrar movimiento">${ic('plus',28,2.4)}<span class="side-only">Registrar movimiento</span></button>`).join('')}<div class="side-sep side-only">Más</div>${mas.map(t=>`<button data-go="${t[0]}" class="side-only ${on(t[0])?'on':''}">${ic(t[2])}<span>${t[1]}</span></button>`).join('')}</nav>`;
   $('#app').querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>{if(S.view!==b.dataset.go)S.chatVista=null;S.view=b.dataset.go;render();scrollTo(0,0);});
   $('[data-add]').onclick=()=>captura();
   requestAnimationFrame(()=>{ try{ pegarBarra(); }catch(e){} });
@@ -1694,6 +1718,40 @@ const EYE_ON = '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><cir
 const EYE_OFF = '<path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6C3.9 8.4 2 12 2 12s3.5 7 10 7c1.7 0 3.2-.5 4.5-1.2M9.9 9.9a3 3 0 0 0 4.2 4.2"/>';
 const svg = (p,s=20) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
 
+/* ===== Tarjetas extra del Inicio en iPad (aprovechan la pantalla grande) ===== */
+function enQueSeVaHTML(m){
+  const L = movsMes(m).filter(r=>r.tipo==='gasto'); if (!L.length) return '';
+  const o = {}; for (const r of L) { const c = (r.cat||'Por clasificar').trim(); o[c] = (o[c]||0) + r.monto; }
+  const top = Object.entries(o).sort((a,b)=>b[1]-a[1]); const tot = top.reduce((t,x)=>t+x[1],0), mx = top[0][1];
+  const col = ['#FF9500','#007AFF','#34C759','#AF52DE','#FF2D55','#5AC8FA'];
+  return `<div class="sec"><div class="row"><h2>En qué se te va el dinero</h2><button class="chip" data-home-go="analisis" style="height:32px">Ver más</button></div>
+    <div class="card" style="display:flex;flex-direction:column;gap:11px">${top.slice(0,6).map(([c,v],k)=>`<div style="display:flex;flex-direction:column;gap:5px">
+      <div class="row small"><span style="font-weight:600">${esc(c)}</span><span class="num"><b>${H(v)}</b> <span class="mut">· ${Math.round(v/tot*100)}%</span></span></div>
+      <div class="track" style="height:7px"><i style="width:${v/mx*100}%;background:${col[k]}"></i></div></div>`).join('')}
+      <div class="small mut">Gastos de ${MESES[m].toLowerCase()}: <b class="num" style="color:var(--tx)">${H(tot)}</b>${top.length>6?` · ${top.length-6} categorías más`:''}</div></div></div>`;
+}
+function tuAnioHTML(m){
+  const R = S.resumen; if (!R) return '';
+  const M = R.slice(0, m+1).map(r => ({ e: r.INGRESOS||0, s: (r.GASTOS||0)+(r.PAGOS||0)+(r.DONATIVOS||0) }));
+  const mx = Math.max(1, ...M.map(x=>Math.max(x.e,x.s))), Hh = 110, bw = 12, step = 34, W = M.length*step + 10;
+  const ini = ['E','F','M','A','M','J','J','A','S','O','N','D'];
+  const bars = M.map((x,k)=>{ const X = 6 + k*step; return `<rect x="${X}" y="${Hh-x.e/mx*Hh}" width="${bw}" height="${x.e/mx*Hh}" rx="3" fill="#34C759"/><rect x="${X+bw+2}" y="${Hh-x.s/mx*Hh}" width="${bw}" height="${x.s/mx*Hh}" rx="3" fill="#007AFF"/><text x="${X+bw}" y="${Hh+16}" font-size="11" fill="#6C6C70" text-anchor="middle">${ini[k]}</text>`; }).join('');
+  const acum = R.slice(0, m+1).reduce((a,r)=>a+resMes(r),0);
+  return `<div class="sec"><div class="row"><h2>Tu año</h2><span class="small" style="font-weight:600;color:${acum>=0?'#248A3D':'var(--err)'}">${acum>=0?'Vas ganando':'Vas abajo'} ${H(Math.abs(acum))}</span></div>
+    <div class="card" style="display:flex;flex-direction:column;gap:8px"><div style="display:flex;gap:14px;font-size:12px;color:#3C3C43"><span style="display:flex;align-items:center;gap:5px"><span style="width:10px;height:10px;border-radius:3px;background:#34C759"></span>Te entró</span><span style="display:flex;align-items:center;gap:5px"><span style="width:10px;height:10px;border-radius:3px;background:#007AFF"></span>Salió (gastos, pagos y donativos)</span></div>
+    <svg viewBox="0 0 ${W} ${Hh+22}" style="width:100%;height:auto;max-height:180px" role="img" aria-label="Lo que entró contra lo que salió cada mes del año">${bars}</svg></div></div>`;
+}
+function proximosPagosHTML(){
+  const P = S.plan || ls.get('planPagos', null); if (!P || !(P.pagos||[]).length) return `<button class="card row" data-home-go="plan" style="width:100%;cursor:pointer;text-align:left;margin-top:12px"><span><b>Próximos pagos</b><br><span class="small mut">Arma tu plan de pagos para verlos aquí</span></span><span class="gd" style="font-weight:700">›</span></button>`;
+  const C = planCalc(Object.assign(planVacio(), P), 2); const hoy = fISO(new Date());
+  const L = C.PI.filter(x=>!x.pagado).slice(0, 5);
+  if (!L.length) return '';
+  return `<div class="sec"><div class="row"><h2>Próximos pagos</h2><button class="chip" data-home-go="plan" style="height:32px">Ver plan</button></div>
+    <div class="list card" style="padding:4px 14px">${L.map(x=>`<div class="row" style="padding:10px 0;border-bottom:.5px solid #E5E5EA;gap:10px">
+      <span style="min-width:0"><b style="font-size:15px">${esc(x.nombre)}</b><br><span class="small ${x.fecha<hoy?'':'mut'}" style="${x.fecha<hoy?'color:var(--err);font-weight:600':''}">${fCorta(x.fecha)}${x.fecha<hoy?' · ya pasó':''}</span></span>
+      <span style="text-align:right"><b class="num">${fmt(x.monto)}</b><br>${x.falta<1?'<span class="small" style="color:#1E7A34;font-weight:600">Cubierto</span>':`<span class="small" style="color:#8A5300;font-weight:600">Falta ${fmtM(x.falta)}</span>`}</span></div>`).join('')}</div>
+    ${C.peor ? `<div class="warn small">⚠︎ En ${mesNom(C.peor.k).toLowerCase()} te faltan <b class="num">${fmtM(-C.peor.acc)}</b> para pagar a tiempo.</div>` : ''}</div>`;
+}
 function vHome(){
   const m = new Date().getMonth(); const R = S.resumen ? S.resumen[m] : null; const P = S.patri;
   const recientes = movsMes(m).sort((a,b)=>(b.fecha||0)-(a.fecha||0)||b.row-a.row).slice(0, WIDE.matches ? 10 : 6);
@@ -1727,8 +1785,11 @@ function vHome(){
     <button class="card row" id="goplan" style="width:100%;cursor:pointer;text-align:left;margin-top:10px"><span><b>Plan de pagos</b><br><span class="small mut">Cómo vas a pagar tus deudas con lo que te va a entrar</span></span><span class="gd" style="font-weight:700">›</span></button>
     <div style="display:flex;gap:8px"><select class="in" id="pdfm" style="height:40px;font-size:14px;width:auto;flex:1">${MESES.map((x,i)=>`<option value="${i}" ${i===(m>0&&!(R.INGRESOS||R.PAGOS)?m-1:m)?'selected':''}>${x[0]+x.slice(1).toLowerCase()}</option>`).join('')}</select><button class="btn sm ghost" id="pdf" style="flex:1.4">Reporte en PDF</button></div>
     <div class="small mut">Los totales del mes vienen de tu hoja RESUMEN y se actualizan cuando Excel recalcula.</div></div>` : ''}
+  ${WIDE.matches ? proximosPagosHTML() : ''}
   </div><div class="col"><div class="sec"><h2>Últimos movimientos</h2><div class="list card" style="padding:4px 14px">${recientes.length?recientes.map(itemHTML).join(''):'<div class="it mut">Aún no hay movimientos este mes.</div>'}</div></div>
+  ${WIDE.matches ? enQueSeVaHTML(m) + tuAnioHTML(m) : ''}
   </div></div>`);
+  document.querySelectorAll('[data-home-go]').forEach(b=>b.onclick=()=>{ S.view=b.dataset.homeGo; render(); scrollTo(0,0); });
   const va=$('#verA'); if(va) va.onclick=e=>{e.preventDefault();S.view='analisis';render();};
   const gd=$('#godeu'); if(gd) gd.onclick=()=>{ S.view='deudas'; render(); scrollTo(0,0); };
   const gpl=$('#goplan'); if(gpl) gpl.onclick=()=>{ S.view='plan'; render(); scrollTo(0,0); };
