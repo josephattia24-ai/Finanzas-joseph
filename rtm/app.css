@@ -370,10 +370,11 @@ fieldset{border:0;background:var(--bg);border-radius:14px}
 .wd .wl{font-size:12px;font-weight:700;letter-spacing:.3px;text-transform:uppercase;color:var(--g);display:flex;align-items:center;gap:7px}
 .wd .wl i{width:22px;height:22px;border-radius:7px;background:currentColor;display:grid;place-items:center;font-style:normal}
 .wd .wl i svg{width:13px;height:13px;color:#fff}
-.wd .wv{font-size:24px;font-weight:700;letter-spacing:-.3px;margin-top:4px;line-height:1.15;word-break:break-word}
+.io-w>.wd{container-type:inline-size;min-width:0;overflow:hidden}
+.wd .wv{font-size:min(26px,calc((100cqi - 32px) / 5.4));font-weight:700;letter-spacing:-.3px;margin-top:4px;line-height:1.15;white-space:nowrap;font-variant-numeric:tabular-nums}
 .wd .wn{font-size:13px;color:var(--mut)}
 .wd .wb{height:6px;border-radius:3px;background:var(--line);margin-top:auto;overflow:hidden}.wd .wb b{display:block;height:100%;border-radius:3px}
-.wd.big{grid-column:1/-1}.wd.big .wv{font-size:32px}
+.wd.big{grid-column:1/-1}.wd.big .wv{font-size:min(34px,calc((100cqi - 32px) / 5.4))}
 .wd.al .wv{color:var(--red)}.wd.gold .wl{color:var(--gold)}.wd.blue .wl{color:var(--blue)}.wd.amb .wl{color:var(--amb)}.wd.gray .wl{color:#6B6B70}
 .wd .wbtns{display:flex;gap:8px;margin-top:10px}.wd .wbtns .btn{flex:1}
 .io-sec{display:flex;align-items:baseline;justify-content:space-between;margin:24px 4px 8px}
@@ -412,7 +413,7 @@ input[data-act=taskDone]:checked{background:var(--g);border-color:var(--g)}
 input[data-act=taskDone]:checked::after{content:"";width:6px;height:11px;border:solid #fff;border-width:0 2.5px 2.5px 0;transform:rotate(45deg) translate(-1px,-1px)}
 .io-list.list>div{padding:10px 16px;margin:0}
 .big3 .v{font-size:17px;overflow-wrap:anywhere}
-@media (max-width:420px){.io-head h1{font-size:28px}.wd .wv{font-size:22px}.wd.big .wv{font-size:30px}}
+@media (max-width:420px){.io-head h1{font-size:28px}}
 
 /* Micrófono de alta precisión (dictar en campos) */
 .dmhost{position:relative}
@@ -484,3 +485,5 @@ input[data-act=taskDone]:checked::after{content:"";width:6px;height:11px;border:
 .dl-rows li:last-child{border:0}.dl-rows li span{color:var(--mut);flex:1}.dl-rows li b{flex:none;text-align:right}
 .dl-out .pos{color:#2E7D32}.dl-out .neg{color:#C9362B}
 .dl-save{display:flex;gap:8px;margin-top:10px}.dl-save .btn{flex:1}
+
+.dl-kp div{min-width:0;overflow:hidden}.dl-kp b{white-space:nowrap}

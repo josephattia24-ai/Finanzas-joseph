@@ -106,3 +106,17 @@ RTM.search = q => {
   return out.slice(0, 30);
 };
 })();
+
+/* Que ningún número grande se salga de su recuadro: si no cabe, se hace más chico hasta que quepa */
+(() => {
+  const SEL = '.wd .wv, .dl-kp b, .big.num';
+  const fit = el => { el.style.fontSize = ''; if (el.scrollWidth <= el.clientWidth + 1) return;
+    let fs = parseFloat(getComputedStyle(el).fontSize), n = 0;
+    while (el.scrollWidth > el.clientWidth + 1 && fs > 13 && n++ < 30) { fs -= 1; el.style.fontSize = fs + 'px'; } };
+  const all = () => document.querySelectorAll(SEL).forEach(fit);
+  let t; const later = () => { clearTimeout(t); t = setTimeout(() => requestAnimationFrame(all), 40); };
+  new MutationObserver(later).observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+  addEventListener('resize', later); addEventListener('orientationchange', later);
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(later);
+  RTM.fitNums = all;
+})();
