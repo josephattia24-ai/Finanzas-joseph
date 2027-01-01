@@ -188,7 +188,7 @@ a{color:#007AFF}
 </head>
 <body>
 <div id="app"></div>
-<script>(function(){var V='202612232013';function chk(){try{fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():V}).then(function(t){t=(t||'').trim();if(t&&t!==V&&sessionStorage.getItem('fin-upd')!==t){sessionStorage.setItem('fin-upd',t);var u=new URL(location.href);u.searchParams.set('v',t);location.replace(u.toString())}}).catch(function(){})}catch(e){}}chk();document.addEventListener('visibilitychange',function(){if(!document.hidden)chk()})})();</script>
+<script>(function(){var V='202612232014';function chk(){try{fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():V}).then(function(t){t=(t||'').trim();if(t&&t!==V&&sessionStorage.getItem('fin-upd')!==t){sessionStorage.setItem('fin-upd',t);var u=new URL(location.href);u.searchParams.set('v',t);location.replace(u.toString())}}).catch(function(){})}catch(e){}}chk();document.addEventListener('visibilitychange',function(){if(!document.hidden)chk()})})();</script>
 <script>
 'use strict';
 /* ===== Configuración ===== */
@@ -1201,7 +1201,10 @@ function vRevision(){
   const A = S.imp; const s = A.stats; const ver = S.verTodo;
   const cats = catsFor('gasto').concat(catsFor('pago'), catsFor('donativo'), catsFor('ingreso'), catsFor('ahorro')).filter((c,i,a)=>a.indexOf(c)===i);
   const atencion = p => p.incluir!==false && (!p.cat || p.ia || p.incluir==='diferencia' || p.mover);
-  const lista = A.P.filter(p => ver ? true : p.incluir!==false).sort((a,b)=>atencion(b)-atencion(a));
+  const grupo = p => p.incluir===false ? 4 : !p.cat ? 0 : p.ia ? 1 : (p.incluir==='diferencia' || p.mover) ? 2 : 3;
+  const lista = A.P.filter(p => ver ? true : p.incluir!==false).sort((a,b)=>grupo(a)-grupo(b));
+  const TIT = ['Sin clasificar: elige a qué área va','Sugeridos por la IA: confirma que estén bien','Revisa estos cambios','Ya clasificados','No se importan'];
+  const nSin = A.P.filter(p=>p.incluir!==false && !p.cat).length;
   const sel = A.P.filter(p=>p.incluir===true||p.incluir==='diferencia');
   const recon = A.recon.map(r=>`<div class="row small"><span>${esc(r.cuenta)} · ${MES_CORTO[r.mes]}</span><span class="num">${fmt(r.estado)} <span class="mut">en estado</span> · ${fmt(r.excel)} <span class="mut">en Excel</span> ${Math.abs(r.estado-r.excel)<0.01?'<b style="color:#248A3D">✓</b>':''}</span></div>`).join('');
   const ctl = A.lotes.map(L=>{ const n=L.movs.length; const car=L.movs.filter(m=>m.importe>0).reduce((a,m)=>a+m.importe,0); const cre=L.movs.filter(m=>m.importe<0).reduce((a,m)=>a+m.importe,0);
@@ -1222,14 +1225,15 @@ function vRevision(){
     <div class="tile"><span class="l">Devoluciones</span><span class="v num">${fmt(s.devol)}</span></div>
    </div>
    ${recon?`<div class="card" style="display:flex;flex-direction:column;gap:6px"><b class="small">Conciliación contra tu Excel</b>${recon}</div>`:''}
+   ${nSin ? `<div class="warn" style="position:sticky;top:8px;z-index:3;display:flex;justify-content:space-between;align-items:center;gap:10px;box-shadow:0 4px 14px rgba(0,0,0,.08)"><span>Te faltan <b>${nSin}</b> por clasificar</span><button class="chip" id="sigSin" style="height:32px">Ir al siguiente</button></div>` : (A.P.some(p=>p.incluir!==false) ? '<div class="sug small">✓ Todo tiene categoría. Revisa y confirma abajo.</div>' : '')}
    <div class="row"><h2>${ver?'Todos los movimientos':'Lo que se va a importar'}</h2><button class="chip" id="vt">${ver?'Solo pendientes':'Ver todos'}</button></div>
-   <div style="display:flex;flex-direction:column;gap:8px">${lista.length ? lista.map(p=>{ const i=A.P.indexOf(p); return `<div class="card" style="display:flex;flex-direction:column;gap:8px;${p.incluir===false?'opacity:.55':''}">
+   <div style="display:flex;flex-direction:column;gap:8px">${lista.length ? lista.map((p,k)=>{ const i=A.P.indexOf(p), gg=grupo(p), cab = (k===0 || grupo(lista[k-1])!==gg) ? `<div class="small" style="font-weight:700;margin:${k?'14px':'0'} 4px 0;color:${gg===0?'var(--err)':gg===1?'#8A5300':'var(--mut)'}">${TIT[gg]} · ${lista.filter(x=>grupo(x)===gg).length}</div>` : ''; return `${cab}<div class="card" data-grp="${gg}" style="display:flex;flex-direction:column;gap:8px;${p.incluir===false?'opacity:.55':''}${gg===0?'box-shadow:0 0 0 2px rgba(215,0,21,.35);':''}">
      <div class="row"><label style="display:flex;gap:8px;align-items:center;min-width:0"><input type="checkbox" data-inc="${i}" ${p.incluir?'checked':''} style="width:20px;height:20px;accent-color:var(--gr)"><span class="t" style="max-width:none">${esc(p.agr?p.nombre:p.raw)}</span></label><b class="num">${fmt(p.monto)}</b></div>
      <div class="small mut">${esc(p.cuenta)} · ${fechaTxt(p.fecha)}${p.movs.length>1?` · ${p.movs.length} cargos`:''}${p.movs.some(m=>m.nat==='devolucion')?' · incluye devolución':''}${p.ya?(p.ya.completo?' · ya está en tu Excel':` · en tu Excel: ${esc(p.ya.desc||'')} ${fmt(p.ya.monto||0)}`):''}${p.ia?` · sugerido por IA${p.seguro?'':' (dudoso)'}`:''}</div>
      ${p.mover?`<div class="warn small">Está capturado en tu Excel de ${MESES[p.mover.mes].toLowerCase()}, pero su fecha real es de ${MESES[p.mes].toLowerCase()}. Al importar se mueve al mes correcto.</div>`:''}
      ${!p.cat?`<div class="warn small">No lo encontré en tu tabla de equivalencias. Elige la categoría y se recuerda para la próxima.</div>`:''}
      ${p.incluir==='diferencia'?`<div class="warn small">Tu Excel tiene ${fmt(p.ya.monto)} y el estado de cuenta ${fmt(p.monto)}. Al importar se actualiza ese renglón a ${fmt(p.monto)}.</div>`:''}
-     <div class="grid2"><select class="in" data-cat="${i}" style="height:40px;font-size:14px"><option value="">Elegir categoría…</option>${cats.map(c=>`<option ${c===p.cat?'selected':''}>${esc(c)}</option>`).join('')}</select>
+     <div class="grid2"><select class="in" data-cat="${i}" style="height:40px;font-size:14px"><option value="">Elegir categoría…</option>${cats.map(c=>`<option ${c===p.cat?'selected':''}>${esc(c)}</option>`).join('')}${p.cat && !cats.includes(p.cat) ? `<option selected>${esc(p.cat)}</option>` : ''}<option value="__nueva">＋ Nueva categoría…</option></select>
       <select class="in" data-blq="${i}" style="height:40px;font-size:14px">${TIPOS.map(T=>`<option value="${T.k}" ${T.k===p.bloque?'selected':''}>${T.l}s</option>`).join('')}</select></div>
      ${p.agr?`<input class="in" data-nom="${i}" value="${esc(p.nombre)}" style="height:40px;font-size:14px" aria-label="Nombre en tu Excel">`:''}
      ${!p.auto&&p.cat?`<label class="small" style="display:flex;gap:8px;align-items:center"><input type="checkbox" data-rec="${i}" ${p.recordar?'checked':''} style="width:18px;height:18px;accent-color:var(--gd)"> Recordar siempre para este establecimiento</label>`:''}
@@ -1243,7 +1247,10 @@ function vRevision(){
   $('#cx').onclick=()=>{ S.imp=null; S.view='importar'; render(); };
   $('#vt').onclick=()=>{ S.verTodo=!S.verTodo; re(); };
   $('#app').querySelectorAll('[data-inc]').forEach(el=>el.onchange=e=>{ const p=A.P[+el.dataset.inc]; p.incluir = e.target.checked ? (p.ya&&p.ya.fila&&p.agr?'diferencia':true) : false; re(); });
-  $('#app').querySelectorAll('[data-cat]').forEach(el=>el.onchange=e=>{ const p=A.P[+el.dataset.cat]; p.cat=e.target.value; p.ia=false; p.auto=false; p.bloque=bloqueDe(p.cat, p.movs[0].nat); if(p.incluir===false&&!p.ya) p.incluir=true; re(); });
+  const sg=$('#sigSin'); if (sg) sg.onclick=()=>{ const c=document.querySelector('[data-grp="0"]'); if (c) { c.scrollIntoView({behavior:'smooth',block:'center'}); const sl=c.querySelector('[data-cat]'); sl && setTimeout(()=>sl.focus(),400); } };
+  $('#app').querySelectorAll('[data-cat]').forEach(el=>el.onchange=e=>{ const p=A.P[+el.dataset.cat];
+    if (e.target.value==='__nueva') { const nv = (prompt('Nombre de la nueva categoría (área):')||'').trim(); if (!nv) { e.target.value = p.cat||''; return; } e.target.value=''; p.cat = nv.charAt(0).toUpperCase()+nv.slice(1); p.ia=false; p.auto=false; p.recordar=true; p.bloque=bloqueDe(p.cat, p.movs[0].nat); if(p.incluir===false&&!p.ya) p.incluir=true; toast('Categoría nueva: '+p.cat+'. Revisa que el tipo (gasto, pago…) sea el correcto.'); re(); return; }
+    p.cat=e.target.value; p.ia=false; p.auto=false; p.bloque=bloqueDe(p.cat, p.movs[0].nat); if(p.incluir===false&&!p.ya) p.incluir=true; re(); });
   $('#app').querySelectorAll('[data-blq]').forEach(el=>el.onchange=e=>{ A.P[+el.dataset.blq].bloque=e.target.value; });
   $('#app').querySelectorAll('[data-nom]').forEach(el=>el.onchange=e=>{ const p=A.P[+el.dataset.nom]; p.nombre=e.target.value.trim().toUpperCase(); p.nombreEditado=true; });
   $('#app').querySelectorAll('[data-rec]').forEach(el=>el.onchange=e=>{ A.P[+el.dataset.rec].recordar=e.target.checked; });
@@ -1257,6 +1264,7 @@ function vRevision(){
       S.hist.imports.push({ fecha:new Date().toISOString(), cuentas:[...new Set(A.lotes.map(L=>L.cuenta))], periodo:A.lotes.map(L=>L.periodo).filter(Boolean).join(' / '), nuevos:w.filas.length, keys:w.keys, filas:w.filas, archivos, conciliado:A.lotes.every(L=>L.ok!==false), totales:A.stats });
       await saveHist(); await saveCfg(); S.months={}; await loadAll();
       S.imp=null; S.view='importar'; render(); toast(`✓ ${w.filas.length} renglones en tu Excel${w.reglas?` · ${w.reglas} reglas nuevas aprendidas`:''}`);
+      try { const ms=[...new Set(A.P.filter(p=>p.incluir).map(p=>p.mes))].filter(x=>x!=null); if (ms.length) { const r = await auditarExcel(ms); if (r.difs.length) { toast(`⚠︎ Después de importar, ${r.difs.length} total${r.difs.length>1?'es':''} no cuadra${r.difs.length>1?'n':''} con tu RESUMEN. Revisa en Ajustes → ¿Tu Excel cuadra?`, true); } } } catch(e) {}
     } catch(err) { b.disabled=false; b.textContent='Confirmar e importar'; $('#ms').innerHTML=`<div class="warn" style="color:var(--err)">${esc(err.message)}</div>`; }
   };
 }
@@ -2031,6 +2039,23 @@ function editarMov(mes, tipo, row){
 document.addEventListener('click', e => { const it = e.target.closest && e.target.closest('[data-mv]'); if (!it || DEMO_BLOQ()) return; const [m,t,row] = it.dataset.mv.split('|'); editarMov(+m, t, +row); });
 const DEMO_BLOQ = () => !!ls.get('asist') || !!document.querySelector('.sheet'); // la asistente no edita; no abrir si ya hay otra ventana
 
+/* ===== ¿Tu Excel cuadra? Suma los renglones de cada mes y los compara con tu hoja RESUMEN ===== */
+async function auditarExcel(meses){
+  meses = meses || MESES.map((_,i)=>i);
+  await Promise.all(meses.map(i=>loadMonth(i)));
+  if (!S.resumen) return { sinResumen:true, difs:[] };
+  const MAP = { gasto:'GASTOS', pago:'PAGOS', donativo:'DONATIVOS', ahorro:'AHORROS', ingreso:'INGRESOS' };
+  const difs = [];
+  for (const i of meses) { const M = S.months[i], R = S.resumen[i]; if (!M || !R) continue;
+    for (const T of TIPOS) { const app = (M[T.k]||{rows:[]}).rows.reduce((t,r)=>t+(+r.monto||0),0), xl = +R[MAP[T.k]]||0;
+      if (Math.abs(app - xl) >= 1) difs.push({ mes:i, tipo:T.l, app, xl, dif: app - xl }); } }
+  return { difs, meses:meses.length };
+}
+function auditoriaHTML(r){
+  if (r.sinResumen) return '<div class="warn small">No encontré tu hoja RESUMEN para comparar.</div>';
+  if (!r.difs.length) return `<div class="sug small">✓ Todo cuadra: en los ${r.meses} meses, la suma de tus renglones es igual a lo que dice tu hoja RESUMEN.</div>`;
+  return `<div class="warn small" style="display:flex;flex-direction:column;gap:6px"><b>⚠︎ Encontré ${r.difs.length} diferencia${r.difs.length>1?'s':''} entre tus renglones y tu hoja RESUMEN</b>${r.difs.map(d=>`<span>${MESES[d.mes]} · ${esc(d.tipo)}s: renglones <b class="num">${fmt(d.app)}</b>, RESUMEN <b class="num">${fmt(d.xl)}</b> (${d.dif>0?'+':''}${fmt(d.dif)})</span>`).join('')}<span>Normalmente pasa cuando hay renglones fuera del rango que suma la fórmula, o una fórmula rota. Dime y lo reviso.</span></div>`;
+}
 function vAjustes(){
   shell(`<header class="top"><div><h1>Ajustes</h1></div></header>
   <div class="pad" style="display:flex;flex-direction:column;gap:12px">
@@ -2038,6 +2063,7 @@ function vAjustes(){
    <div class="card" style="display:flex;flex-direction:column;gap:8px"><span class="small mut">Archivo conectado</span><b>${esc(S.file?S.file.name:'—')}</b>
      ${S.file&&S.file.webUrl?`<a href="${esc(S.file.webUrl)}" target="_blank" rel="noopener">Abrir en Excel</a>`:''}
      <button class="btn sm ghost" id="chg">Cambiar archivo</button></div>
+   <div class="card" style="display:flex;flex-direction:column;gap:10px"><b>¿Tu Excel cuadra?</b><span class="small mut">Suma uno por uno los renglones de cada mes y los compara con tu hoja RESUMEN. Si algo no cuadra, te dice dónde.</span><div id="audR"></div><button class="btn sm ghost" id="audBtn">Revisar ahora</button></div>
    <div class="card" style="display:flex;flex-direction:column;gap:10px" id="asc"><b>Asistente</b><span class="small mut">Cargando…</span></div>
    <div class="card" style="display:flex;flex-direction:column;gap:10px"><b>Años</b>
      <span class="small mut">Cada año tiene su propio Excel. Toca un año para cambiarte a él.</span>
@@ -2084,6 +2110,7 @@ function vAjustes(){
   $('#arch').onclick=async()=>{ if(DEMO) return toast('No disponible en demo'); if(!confirm(`¿Mover tu Excel de ${S.year} a la carpeta “Finanzas ${S.year}” de tu OneDrive?`)) return; try{ await archivarAnio(); toast(`✓ Guardado en “Finanzas ${S.year}”`); vAjustes(); }catch(e){ toast(e.message,true); } };
   $('#aisv').onclick=()=>{ const v=$('#aik').value.trim(); if(!/^sk-ant-/.test(v)) return toast('Esa clave no parece válida (empieza con sk-ant-)', true); ls.set('aikey', v); toast('Clave guardada en este dispositivo'); vAjustes(); };
   $('#aidel')&&($('#aidel').onclick=()=>{ ls.del('aikey'); vAjustes(); });
+  $('#audBtn').onclick = async () => { const b=$('#audBtn'); b.disabled=true; b.textContent='Revisando los 12 meses…'; try { const r = await auditarExcel(); $('#audR').innerHTML = auditoriaHTML(r); } catch(e) { $('#audR').innerHTML = `<div class="warn small">${esc(e.message)}</div>`; } b.disabled=false; b.textContent='Revisar otra vez'; };
   const pintaResp = async () => { const L = await respaldosLista(); const el=$('#respInfo'); if (!el) return;
     el.innerHTML = L.length ? `${L.length} respaldo${L.length>1?'s':''} · el último: <b>${new Date(L[0].createdDateTime).toLocaleString('es-MX',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})}</b>${L[0].webUrl?` · <a href="${L[0].webUrl}" target="_blank" rel="noopener">abrir</a>`:''}` : '<span style="color:var(--err)">Todavía no hay respaldos.</span>'; };
   pintaResp();
